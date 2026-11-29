@@ -2,13 +2,19 @@
 
 AI Engineer
 
-Taipei · Taiwan ARC holder (standard work-permit transfer) · open to roles anywhere in Taiwan
+South Korean citizen · Taiwan ARC holder · open to relocation
 
 [kwb0711@gmail.com](mailto:kwb0711@gmail.com) · [GitHub](https://github.com/rst0070) · [LinkedIn](https://www.linkedin.com/in/wonbin-kim-7263a7184/) · [HuggingFace](https://huggingface.co/rst0070) · [blog](https://rst0070.github.io/notes)
 
 ## Summary
 
-AI Engineer with production experience across the full LLM agent stack — agent orchestration, tool design, sandboxed agent governance (prompt-injection blocking, PII redaction, output moderation), evaluation pipelines, multimodal RAG, and conversation memory.  
+AI engineer shipping production LLM features on an enterprise AI agent platform used by 10+ enterprise organizations. 
+
+I build for both sides of enterprise AI: internal assistants over private documents, and public-facing agents inside customers' own apps, open to untrusted users. Every feature has to work on self-hosted open-weight models and protect enterprise assets: private data, and the compute customers pay for.
+
+Outside work, I run open-weight models (0.8B–27B) on my own 16 GB GPU, and fine-tuned a 0.8B model with GRPO to 93% of Gemini 2.5 Flash Lite on a held-out test set. 
+
+I maintain my own [coding-agent workflow](https://github.com/rst0070/skills), from pull-style spec discussion to help with merge decisions on PRs.
   
 
 ---  
@@ -16,10 +22,13 @@ AI Engineer with production experience across the full LLM agent stack — agent
 
 ## Skills
 
-- **LLM / Agents:** LlamaIndex, LangChain, LangGraph, RAG (multimodal), agent tools, MCP-style protocols, vLLM, structured outputs, evaluation (DeepEval)
-- **Training / ML:** PyTorch, GRPO, QLoRA, LLM fine-tuning, Speaker Verification
-- **Infra:** AWS, GCP, Kubernetes, Docker, Terraform, Airflow, Argo Workflows, Elasticsearch, Redis, Kafka, Neo4J
-- **Backend / Full-stack:** Python (Django, FastAPI), React / React Native, TypeScript, Java (Spring), Supabase (Postgres, RLS, triggers), WebCrypto (AES-GCM, PBKDF2)
+- **LLM serving:** vLLM, llama.cpp, llama-swap, quantization, OpenAI-compatible APIs
+- **LLM applications:** RAG (hybrid, multimodal), AI agents (tool calling, multi-agent), structured outputs, guardrails, evaluation (DeepEval, LLM-as-judge) · LlamaIndex, LangChain, LangGraph
+- **Training / ML:** PyTorch, HuggingFace Transformers, LoRA / QLoRA, GRPO, Speaker Verification
+- **Coding agents:** Claude Code (skills, plugins, hooks, sub-agents), opencode, MCP
+- **Backend / data:** Python, FastAPI, Django, Celery, PostgreSQL, Redis, Elasticsearch, Kafka, Neo4j, Airflow, Argo Workflows, Java (Spring)
+- **Mobile / frontend:** React Native (Expo), React, Vue, TypeScript, Supabase · on-device LLMs with llama.cpp (iOS)
+- **Infra:** Docker, Kubernetes, Terraform, GitHub Actions, AWS, GCP
   
   
 ---
@@ -27,11 +36,13 @@ AI Engineer with production experience across the full LLM agent stack — agent
 
 ## Highlights
 
-- **Agent guardrails at scale** — designed a gVisor-sandboxed, per-tenant middleware layer for AI agents (prompt-injection blocking, PII redaction): adopted by **40+ orgs, ~6k executions/week**, zero-deployment rule delivery. → [Agent Middleware](#agent-middleware)
+- **Agent guardrails at scale** — designed a gVisor-sandboxed, per-tenant middleware layer for AI agents (prompt-injection blocking, PII redaction): **~230 hooks** configured, **~14k runs a week**, **0 fail-opens in 63k runs** after a root-caused fix, zero-deployment rule delivery. → [Agent Middleware](#agent-middleware)
+- **Evaluation that decides what to build** — built a QA-based benchmark for how much meaning survives speech-to-text and translation, gated so the score really means meaning (**0/77** answerable from an empty text, **~79%** when every 5th sentence is cut). It showed a term-list prompt raising retention **49% → 60%** on noisy audio, and that translation context wasn't worth adding. → [Speech-to-Text + Translation Benchmark](#speech-to-text--translation-benchmark)
 - **Memory systems specialist** — fixed silently-failing long-term memory (**0/4 → 4/4 recall across 8,000+ turns**, zero added LLM cost) at MaiAgent → [Agent Conversation Memory](#agent-conversation-memory); previously improved recall **23% → 71%** on a 5M-MAU platform at Wrtn; contributor to **Mem0 (64k★)** → [Mem0 AI Assistant Memory System](#mem0-ai-assistant-memory-system)
 - **Multimodal RAG in production** — zero-migration overlay now serving **77% of ~18K enterprise knowledge bases** with cross-modal search. → [Multimodal RAG](#multimodal-rag)
 - **Autonomous agents** — shipped a multi-agent deep-research agent with deterministic phase control that runs end to end on small models such as GPT-5 nano, and owned it through a mid-build requirement change and production-driven improvements; plus agent scheduling that enterprises use to automate their own workflows (**9k+ runs/week**). → [Deep Research](#deep-research) · [Agent Schedule](#agent-schedule)
-- **RL fine-tuning, end to end** — trained a **0.8B model with GRPO** (from-scratch implementation, reference-free NLI reward) to **95% of Gemini 2.5 Flash Lite's score** on knowledge-graph extraction, on a single 16GB consumer GPU. → [Tiny Graph Extractor](#tiny-graph-extractor-—-sub-1b-llm-for-knowledge-graph-extraction)
+- **AI-native engineering workflow** — coding agents write the implementation; I design the specs, tests and reviews that keep it correct, published as [open-source skills](https://github.com/rst0070/skills). **0 reverts** since adopting it, and a two-axis (standards + spec) review on **2 in 3** PRs, up from 6%. → [AI-Native Engineering Workflow](#ai-native-engineering-workflow)
+- **RL fine-tuning, end to end** — trained a **0.8B model with GRPO** (from-scratch implementation, reference-free NLI reward) to **93% of Gemini 2.5 Flash Lite's score** on knowledge-graph extraction, on a single 16GB consumer GPU. → [Tiny Graph Extractor](#tiny-graph-extractor-—-sub-1b-llm-for-knowledge-graph-extraction)
 - **End-to-end encrypted application** — designed and built OffNote AI's encrypted sync across iOS and web: a one-way client-side key chain, AES-GCM envelopes bound to their row id, and a Postgres server that arbitrates on timestamps it can read and content it cannot. → [OffNote AI](#offnote-ai-—-on-device-note-ai-with-end-to-end-encrypted-sync-ios-web)
 - **Research** — 1st-author paper on noise-robust speaker verification ([arXiv](https://arxiv.org/abs/2307.10628)).
   
@@ -43,13 +54,13 @@ AI Engineer with production experience across the full LLM agent stack — agent
 
 ### MaiAgent (AI Agent Engineer, 2025.12 - , Taipei)
 
-AI Agent platform for Enterprise [maiagent.ai](https://maiagent.ai/en/about)
+AI Agent platform for Enterprise [maiagent.ai](https://maiagent.ai/en/about), used by 10+ enterprise organizations
 
-Shipped full-stack AI features end-to-end inside an existing Django + LlamaIndex codebase — designing within the constraints of the existing system, across AI pipeline, backend, and frontend.
+Shipped full-stack AI features end-to-end inside an existing Django + LlamaIndex codebase — designing within the constraints of the existing system, across AI pipeline, backend, and frontend. Every feature is built to run on customers' self-hosted open-weight models (vLLM), not only on hosted APIs.
 
 #### Agent Middleware
 <details>
-<summary>Sandboxed per-tenant hook layer around the AI agent — adopted by 40+ orgs, ~6k executions/week</summary>
+<summary>Sandboxed per-tenant hook layer around the AI agent — ~230 hooks configured, ~14k runs a week</summary>
 
 ```mermaid
 flowchart LR
@@ -72,7 +83,8 @@ flowchart LR
 
 **Result:**
 
-- **40+ organizations** (of 100+ on the platform) run custom hooks in production — **~6k hook executions per week**.
+- **~230 hooks** configured in production, **~14k hook runs a week**. Over three weeks, hooks masked **1.3k** turns and blocked **670+**.
+- **Failures are visible without exposing content:** every chain run logs one line with no message content (outcome, failure cause, latency), feeding an ops dashboard with fail-open rate (flagged at ≥5% over ≥20 runs) and p50/p95 latency. The cause fields traced a guard hook that was failing open to its judge prompt: operator rules sat in the user message, where the provider's content filter rejected the call. Rules moved to the system prompt, applied to existing hooks by a data migration. After the fix: **0 fail-opens in 63k runs** over three weeks.
 - Zero-deployment delivery in practice: new per-customer hooks ship through admin, not through the release cycle.
   
 
@@ -84,6 +96,33 @@ Design write-ups with the full thought process:
 
 </details>
 
+
+#### Speech-to-Text + Translation Benchmark
+<details>
+<summary>Built a QA-based benchmark that measures how much meaning survives speech-to-text and translation, gated so the number really means meaning, and used it to decide what to build: a term-list prompt raised retention 49% → 60% on noisy audio, and translation context wasn't worth adding</summary>
+
+**Goal:** Live speech-to-text and translation had no quality measure anyone on the team could use. Word error rate counts word differences, not whether a reader still gets the meaning, so there was no way to tell whether a context feature helped, or to choose what to ship.
+
+**Constraint:**
+- **Speech-to-text isn't repeatable:** the same audio gives different transcripts from run to run, so one run proves nothing.
+- **Clean audio hides gains:** with no noise, every setup scored 100%, so any benefit from context was invisible.
+- **An LLM judge can lie in two ways:** it can answer from its training data instead of the text, or quietly repair broken text. Either would make the score meaningless.
+
+**Approach:** Retention is the share of questions answered correctly from the reference text that are also answered correctly from the system's output. It is paired per question, reported with a bootstrap 95% CI, broken down by question type (term, number, claim, relation, reference), and comes with the list of lost questions.
+- **Inputs:** 3 public TED talks with human English, Korean and Traditional Chinese subtitles, and ~77 hand-reviewed questions, each answerable only from the talk. One LLM call per question with the whole text, no retrieval.
+- **Three gates before any number is read:**
+  * *Memory:* from an empty text the model answers **0/77**, so it isn't answering from training data.
+  * *Ceiling parity:* the human Korean and Chinese subtitles support the same answers on **≥95%** of questions, so a translated reference doesn't lower the ceiling. Failing questions are dropped.
+  * *Calibration:* cutting every 5th sentence drops retention to **~79%**, so the number moves with lost information.
+- **Getting off the ceiling:** seeded pink noise at a set signal-to-noise ratio (−3 dB, where the losses are mostly terms), and every condition captured 3 times.
+
+**Result:**
+- **A phrase list wasn't enough:** on the current speech-to-text provider it raised term questions **39% → 61%**, but overall retention didn't move (**68% → 66%**).
+- **A term-list prompt was:** on a second provider it raised retention **49% → 60%** (terms **36% → 72%**) with no latency cost, and the term list did most of the work (+8 of the +11 points). This set the direction: one context written by the host, converted into each provider's format before the session starts, never blocking the recording if it fails.
+- **Translation context was not added:** per-segment translation already kept **99–100%**, and a 3-segment context window repeated earlier text in **13%** of Korean segments.
+- **What it led to:** organization glossaries fed into each provider's context format, and transcript polish that applies a yes/no check to each change instead of a free rewrite, keeping the original and marking every change. In a dev check, **0** known mis-hearings were left in 3/3 summaries and 3/3 polish runs.
+
+</details>
 
 #### Multimodal RAG
 <details>
@@ -289,7 +328,7 @@ Demo: the agent recovering the exact wording of the first message in a long conv
   
 
 **Result:**  
-- **9,600 autonomous agent runs per week** from **143 schedules** enterprises set up to automate their own work — on a platform serving 100+ organizations, scheduled execution went from nonexistent to a continuously running workload.
+- **9,600 autonomous agent runs per week** from **143 schedules** enterprises set up to automate their own work — on a platform used by 10+ enterprise organizations, scheduled execution went from nonexistent to a continuously running workload.
 - **Zero-engineer provisioning in practice:** every schedule was configured self-serve by customers through the API and admin UI — none required a deployment or engineering involvement, the contract the design promised.
 - **Every run is accountable:** each of those weekly runs writes an audit record with status, errors, and token usage — unattended failures surface as queryable records, not silent gaps or customer complaints.
 - Delivered end-to-end: data models, service layer, REST API (CRUD, pause/resume, run-now), Celery task and Beat integration, and admin frontend.
@@ -417,14 +456,35 @@ Demo: the agent recovering the exact wording of the first message in a long conv
 </details>
   
   
+#### AI-Native Engineering Workflow
+<details>
+<summary>Coding agents write the implementation; I design the specs, tests and reviews that keep it correct. 0 reverts since adopting it, and a two-axis review on 2 in 3 PRs (up from 6%)</summary>
+
+**Goal:** Let coding agents do the implementation in a large production codebase without lowering the bar. Most PRs get no human review, so correctness has to come from the process, not from someone reading every line.
+
+**Approach:** Each step is a skill, published at [rst0070/skills](https://github.com/rst0070/skills):
+- **Spec first:** draft the business-logic shape visually, align on it, then expand it into a markdown spec a human can review in minutes and an agent can implement without asking.
+- **Separate roles from spec to code:** a test-author agent writes failing tests from the spec, a developer agent makes them pass, the tests stay frozen once red, and fresh-context reviewer and refuter agents challenge the result. One worktree per PR.
+- **Two-axis review on every PR:** *Standards* (does the code follow the repo's documented standards?) and *Spec* (does it do what the spec asked?), posted as inline PR comments.
+- **Merge decision brief:** for a PR the human won't read line by line, the spec and code are compared as a diagram and a table, with a MERGE/HOLD suggestion whose confidence is tied to evidence, and at most three calls left for the human.
+
+**Result:**
+- **0 reverts** of my merged PRs since adopting it in October 2026, against 3 in the 10 months before.
+- **2 in 3** merged PRs got a two-axis review from a fresh-context agent, up from **6%**. **89%** were reviewed by at least one independent agent.
+
+</details>
+
 #### Production Hardening
 <details>
-<summary>Auth/session security overhaul and resumable LLM streaming — full-stack reliability work across Django, Redis, Socket.IO, and two Vue apps</summary>
+<summary>Auth/session security, resumable LLM streaming, queue guards, upload dedup and crawl reliability — full-stack reliability work across Django, Redis, Socket.IO, and two Vue apps</summary>
 
 Shipped end-to-end (backend + frontend) alongside the AI feature work:
 
 - **Auth & session security:** Logout didn't actually end sessions — access tokens had a **100-year lifetime** with no revocation, live Socket.IO connections survived logout, and SSO logout left refresh tokens valid for 30 days. Redesigned the session lifecycle so logout means logout: short-lived tokens (**100 years → 15 minutes**) backed by Redis-based revocation and instant per-user socket disconnect, with silent token refresh built across two Vue apps so the tighter security cost users nothing.
 - **Resumable LLM streaming:** Streamed responses were lost on any mid-generation disconnect (page refresh, network switch), forcing full regeneration. Added a Redis-backed catch-up cache that replays the stream to reconnecting clients — **recovery without re-triggering the LLM call**.
+- **Queue fan-out guards:** an incident where replies ran 10–15 minutes late for every organization became CI rules so the bug class can't come back: **all 97** signal receivers are registered and checked in CI, every writer of the balance field is pinned by a test, and replies have a dedicated queue.
+- **Duplicate uploads rejected before parsing or embedding:** a per-knowledge-base content-hash claim, rolled out in shadow mode first, now rejects **~2.6k duplicate uploads a month across ~40 organizations**.
+- **Every web crawl ends:** found crawls stuck for up to **43 days**. A 10-minute sweep closed **14** on its first run, and none has stayed open past 2 hours since (**0 in 3.7k** sweeps). Scheduled crawls now check each page's update date first and crawl only changed pages, so an unchanged run costs **0** credits instead of **~70k** for a 200-page site.
 </details>
 
 ### Wrtn Technologies (Data Engineer Intern, 2024.12 - 2025.06, Seoul)
