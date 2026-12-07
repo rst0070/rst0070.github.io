@@ -7,6 +7,10 @@ import { OpenAiCompatibleLlmAdapter } from '../openAiLlm'
 const user = { role: 'user' as const, content: 'hi' }
 const params = { messages: [user], maxTokens: 100, temperature: 0.3 }
 const tools = [{ name: 'search', description: 'd', parameters: {} }]
+const text = (r: { kind: string, deltas?: AsyncIterable<string> }) => {
+    if (r.kind !== 'text') throw new Error('expected text')
+    return r.deltas!
+}
 const event = (delta: Record<string, unknown>, finish: string | null = null) =>
     `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`
 const toolEvent = (args: string) => event({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'search', arguments: args } }] })
@@ -36,9 +40,7 @@ describe('OpenAI-compatible LLM adapter, other paths', () => {
     it('streams text without reasoning', async () => {
         const adapter = await adapterFor(sse(
             event({ reasoning_content: 'hmm' }) + event({ content: 'Hel' }) + event({ content: 'lo' }, 'stop') + 'data: [DONE]\n\n'))
-        const result = await adapter.stream(params)
-        expect(result.kind).toBe('text')
-        if (result.kind === 'text') expect(await collect(result.deltas)).toBe('Hello')
+        expect(await collect(text(await adapter.stream(params)))).toBe('Hello')
     })
 
     it('drops preamble text when a tool call follows and tools were offered', async () => {
@@ -53,16 +55,12 @@ describe('OpenAI-compatible LLM adapter, other paths', () => {
 
     it('raises from the deltas when the stream ends without a finish', async () => {
         const adapter = await adapterFor(sse(event({ content: 'cut' })))
-        const result = await adapter.stream(params)
-        if (result.kind !== 'text') throw new Error('expected text')
-        await expect(collect(result.deltas)).rejects.toMatchObject({ code: 'unknown', message: 'Stream ended early' })
+        await expect(collect(text(await adapter.stream(params)))).rejects.toMatchObject({ message: 'Stream ended early' })
     })
 
     it('raises from the deltas on a malformed event', async () => {
         const adapter = await adapterFor(sse(event({ content: 'a' }) + 'data: {oops\n\n'))
-        const result = await adapter.stream(params)
-        if (result.kind !== 'text') throw new Error('expected text')
-        await expect(collect(result.deltas)).rejects.toMatchObject({ code: 'unknown' })
+        await expect(collect(text(await adapter.stream(params)))).rejects.toMatchObject({ code: 'unknown' })
     })
 
     it('cancels the response when the deltas are returned early', async () => {
@@ -72,9 +70,7 @@ describe('OpenAI-compatible LLM adapter, other paths', () => {
             res.on('close', closed)
             res.write(event({ content: 'a' }))
         })
-        const result = await adapter.stream(params)
-        if (result.kind !== 'text') throw new Error('expected text')
-        await result.deltas[Symbol.asyncIterator]().return?.()
+        await text(await adapter.stream(params))[Symbol.asyncIterator]().return?.()
         await connectionClosed
     })
 

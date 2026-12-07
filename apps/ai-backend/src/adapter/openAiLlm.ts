@@ -4,11 +4,9 @@ import { LlmPort } from '../core/port/llm'
 import { sseData } from './sse'
 
 /**
- * Chat Completions over an OpenAI-compatible server (llama-swap). When tools
- * are offered, the whole stream is read first: any tool call resolves
- * `tool-calls` and drops preamble text, otherwise the buffered text is replayed
- * (a direct answer arrives in one burst). Without tools the text streams live.
- * Every exit path cancels the response body.
+ * Chat Completions over llama-swap. With tools offered the stream is read to the
+ * end: a tool call wins and drops preamble text, else the text is replayed in
+ * one burst. Without tools text streams live. Every exit cancels the body.
  */
 export class OpenAiCompatibleLlmAdapter implements LlmPort {
     private readonly baseUrl: string
@@ -29,10 +27,9 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
             await body.cancel().catch(() => {})
         }
         const deltas = readDeltas(events)
-        const offeredTools = (params.tools?.length ?? 0) > 0
         const pending = new Map<number, { id: string, name: string, args: string }>()
         let text = ''
-        let handedOver = false
+        let handedOver = false // `live` owns the cleanup once it has the stream
         try {
             for (;;) {
                 const next = await deltas.next()
@@ -45,7 +42,7 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
                     pending.set(tc.index, call)
                 }
                 text += next.value.text
-                if (!offeredTools && text !== '') {
+                if (!params.tools?.length && text !== '') {
                     handedOver = true
                     return { kind: 'text', deltas: live(text, deltas, close) }
                 }
@@ -85,21 +82,16 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
         } catch (error) {
             throw new ModelError('unknown', `LLM request failed: ${String(error)}`, { cause: error })
         }
-        if (response.status === 429) {
-            await response.body?.cancel()
-            throw new ModelError('rate-limited', 'LLM answered 429')
-        }
         if (!response.ok || !response.body) {
             await response.body?.cancel()
-            throw new ModelError('unknown', `LLM answered ${response.status}`)
+            throw new ModelError(response.status === 429 ? 'rate-limited' : 'unknown', `LLM answered ${response.status}`)
         }
         return response.body
     }
 }
 
-function toError(error: unknown): ModelError {
-    return error instanceof ModelError ? error : new ModelError('unknown', String(error), { cause: error })
-}
+const toError = (error: unknown): ModelError =>
+    error instanceof ModelError ? error : new ModelError('unknown', String(error), { cause: error })
 
 /** Deltas of one stream; ends early (no `[DONE]` or finish reason) raise instead of looking finished. */
 async function* readDeltas(events: AsyncGenerator<string>): AsyncGenerator<Delta> {
@@ -107,10 +99,7 @@ async function* readDeltas(events: AsyncGenerator<string>): AsyncGenerator<Delta
     for (;;) {
         const { done, value } = await events.next()
         if (done) break
-        if (value === '[DONE]') {
-            finished = true
-            break
-        }
+        if (value === '[DONE]') { finished = true; break }
         const delta = parseDelta(value)
         finished ||= delta.finished
         yield delta
@@ -137,10 +126,7 @@ function live(first: string, deltas: AsyncGenerator<Delta>, close: () => Promise
     return {
         [Symbol.asyncIterator]: () => ({
             next: () => gen.next(),
-            return: async () => {
-                await close()
-                return gen.return(undefined)
-            },
+            return: async () => { await close(); return gen.return(undefined) },
         }),
     }
 }
@@ -191,9 +177,7 @@ function toOpenAiMessage(message: LlmMessage): Record<string, unknown> {
             role: 'assistant',
             content: message.content,
             tool_calls: message.toolCalls.map((c) => ({
-                id: c.id,
-                type: 'function',
-                function: { name: c.name, arguments: JSON.stringify(c.arguments) },
+                id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.arguments) },
             })),
         }
     }
