@@ -9,6 +9,13 @@ import tseslint from 'typescript-eslint'
 const CORE_FILES = ['src/core/**/*.ts']
 const CORE_TEST_FILES = ['src/core/**/__tests__/**/*.ts']
 
+/** Rule 9: `import { env } from 'node:process'` reads the environment as `process.env` does. */
+const ENV_IMPORTS = ['node:process', 'process'].map((name) => ({
+    name,
+    importNames: ['env'],
+    message: 'Read the environment only in src/server.ts and pass settings down (rule 9).',
+}))
+
 /**
  * Rule 1: core imports only relative modules (kept inside core by the zones
  * below) and the pure `@rst0070/content` entry. An allowlist, so Node
@@ -25,7 +32,7 @@ function coreImports(allowedPackages) {
 }
 
 export default defineConfig(
-    { ignores: ['node_modules/'] },
+    { ignores: ['node_modules/', 'dist/'] },
     tseslint.configs.recommended,
     {
         files: ['**/*.ts', '**/*.js'],
@@ -46,26 +53,20 @@ export default defineConfig(
                     {
                         target: './src/adapter',
                         from: './src',
-                        except: ['./adapter', './core/entity', './core/port', './core/repository', './core/error'],
-                        message: 'Adapters import only core/entity, core/port, core/repository and core/error (rule 7).',
-                    },
-                    {
-                        target: './src/repositories',
-                        from: './src',
-                        except: ['./repositories', './core/entity', './core/port', './core/repository', './core/error'],
-                        message: 'Repositories import only core/entity, core/port, core/repository and core/error (rule 7).',
+                        except: ['./adapter', './core/entity', './core/port', './core/error'],
+                        message: 'Adapters import only core/entity, core/port and core/error (rule 6).',
                     },
                     {
                         target: './src/http',
                         from: './src',
                         except: ['./http', './core/usecase', './core/entity', './core/error'],
-                        message: 'http/ consumes usecases (plus core entities and errors) only (rule 8).',
+                        message: 'http/ consumes usecases (plus core entities and errors) only (rule 7).',
                     },
                     {
                         target: './script',
                         from: './src',
                         except: ['./core/entity', './core/service'],
-                        message: 'Scripts may import only core/entity and core/service from src (rule 12).',
+                        message: 'Scripts may import only core/entity and core/service from src (rule 10).',
                     },
                     {
                         // Every file but src/server.ts, src/diContainer.ts itself and its test.
@@ -76,21 +77,22 @@ export default defineConfig(
                             './src/__tests__/!(diContainer.test).ts',
                         ],
                         from: './src/diContainer.ts',
-                        message: 'Only src/server.ts (and the container test) may import the container (rule 13).',
+                        message: 'Only src/server.ts (and the container test) may import the container (rule 12).',
                     },
                 ],
             }],
         },
     },
     {
-        // Rule 10: settings reach code through the container, never `process.env`.
+        // Rule 9: settings reach code through the container, never `process.env`.
         files: ['src/**/*.ts'],
         ignores: ['src/server.ts'],
         rules: {
+            'no-restricted-imports': ['error', { paths: ENV_IMPORTS }],
             'no-restricted-properties': ['error', {
                 object: 'process',
                 property: 'env',
-                message: 'Read the environment only in src/server.ts and pass settings down (rule 10).',
+                message: 'Read the environment only in src/server.ts and pass settings down (rule 9).',
             }],
         },
     },
