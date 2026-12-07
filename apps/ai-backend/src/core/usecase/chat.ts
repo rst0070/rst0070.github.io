@@ -4,7 +4,7 @@ import { ChatError } from '../error/chat'
 import { ModelError } from '../error/model'
 import { LlmPort } from '../port/llm'
 import { ContentCatalog } from '../port/contentCatalog'
-import { CHAT_POLICY, ChatPolicy, LLM_PRESETS } from '../config'
+import { CHAT_POLICY, ChatPolicy, LLM_PRESETS, LlmPreset } from '../config'
 import { CitationLog } from '../service/citationLog'
 import { buildSystemPrompt } from '../service/prompt'
 import { TOOLS, runTool } from '../service/tools'
@@ -20,8 +20,12 @@ export class ChatUsecase {
     constructor(
         private readonly catalog: ContentCatalog,
         private readonly llm: LlmPort,
-        /** False when the model behind `llm` cannot call tools: it is neither offered them nor told of them. */
-        private readonly options: { tools: boolean } = { tools: true },
+        private readonly options: {
+            /** False when the model behind `llm` cannot call tools: it is neither offered them nor told of them. */
+            tools: boolean
+            /** Reply length, reasoning budget and temperature; LLM_PRESETS.chat when unset. */
+            preset?: LlmPreset
+        } = { tools: true },
     ) {}
 
     /** Everything that can refuse the turn rejects here, before any text; citations are final by then. */
@@ -39,7 +43,7 @@ export class ChatUsecase {
 
         for (let round = 0; ; round++) {
             const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
-            const result = await this.llm.stream({ messages, ...LLM_PRESETS.chat, ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
+            const result = await this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
             if (result.kind === 'text') return { citations: citations.list(), deltas: result.deltas }
             if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
 

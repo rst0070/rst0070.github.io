@@ -48,6 +48,10 @@ spec:
               value: {{ .Values.llm.baseUrl | quote }}
             - name: LLM_MODEL
               value: {{ .Values.llm.model | quote }}
+            - name: LLM_MAX_TOKENS
+              value: {{ .Values.llm.maxTokens | quote }}
+            - name: LLM_REASONING_BUDGET
+              value: {{ .Values.llm.reasoningBudget | quote }}
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:

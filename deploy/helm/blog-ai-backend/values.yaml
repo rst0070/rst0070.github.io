@@ -14,6 +14,13 @@ existingSecret: blog-ai-backend
 llm:
   baseUrl: http://llama-swap:8000
   model: gemma-4-26b-a4b-qat-gguf
+  # Most tokens one reply may generate, reasoning included. Keep it under 1600:
+  # the client sends answers back as messages, capped at 8000 characters.
+  maxTokens: 1536
+  # Most of maxTokens the model may spend reasoning (llama.cpp
+  # thinking_budget_tokens); must be below maxTokens. Uncapped, Gemma drafted
+  # whole answers while reasoning and ran out before writing one.
+  reasoningBudget: 512
 content:
   url: https://rst0070.github.io/ai/content.json
   refreshSeconds: 300
