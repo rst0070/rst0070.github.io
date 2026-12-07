@@ -1,5 +1,4 @@
 import { CompletionParams } from '../core/entity/llm'
-import { LlmPort } from '../core/port/llm'
 import { ModelError } from '../core/error/model'
 import { sseData } from './sse'
 import { runModel, toModelError } from './workersAiError'
@@ -10,7 +9,8 @@ export interface ChatModel {
     inputs?: Record<string, unknown>
 }
 
-export class WorkersAiLlmAdapter implements LlmPort {
+/** Text-only completions: no tool calling. Replaced by the OpenAI-compatible adapter (PR 4). */
+export class WorkersAiLlmAdapter {
     constructor(
         private readonly ai: Ai,
         private readonly model: ChatModel,
