@@ -88,3 +88,6 @@ export function readPortfolio(contentRoot: string, lang: string = 'en'): string 
     }
     return fs.readFileSync(portfolioPath, 'utf-8')
 }
+
+export { findSiteContent } from './siteContent'
+export type { SiteContent, SiteDocument } from './siteContent'
