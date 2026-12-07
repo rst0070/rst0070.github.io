@@ -1,5 +1,7 @@
 # Checks apps/ai-backend (the chat server) on every pull request and on pushes
-# to main: typecheck, lint (the layer rules) and tests. It deploys nothing.
+# to main: typecheck, lint (the layer rules) and tests; builds and smoke-tests
+# the image; lints and renders the Helm chart. On main, publishes the image and
+# the chart to GHCR when the chart version is not there yet.
 name: ai-backend
 
 on:
@@ -23,13 +25,13 @@ jobs:
         working-directory: apps/ai-backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # Installs the pnpm version pinned by "packageManager" in the root package.json.
       # Must run before setup-node, whose pnpm cache calls `pnpm store path`.
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24"
           cache: pnpm
@@ -45,3 +47,93 @@ jobs:
         run: pnpm lint
       - name: Test
         run: pnpm test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build the image
+        run: docker build -f apps/ai-backend/Dockerfile -t blog-ai-backend:test .
+      - name: Run it and call /healthz
+        run: |
+          docker run -d --name smoke -p 8080:8080 \
+            -e LLM_BASE_URL=http://127.0.0.1:1 -e LLM_API_KEY=stub \
+            -e CONTENT_URL=http://127.0.0.1:1/content.json blog-ai-backend:test
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/healthz && exit 0
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v4.0.4
+      - name: Install kubeconform
+        run: |
+          curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+      - name: Lint the chart
+        run: helm lint deploy/helm/blog-ai-backend
+      - name: Validate the rendered chart
+        run: helm template deploy/helm/blog-ai-backend --set ingress.enabled=true | kubeconform -strict -summary
+      - name: Assert on the rendered chart and the publish decision
+        run: node --test deploy/test/chart.test.mjs deploy/test/publish.test.mjs deploy/checks/hardening.test.mjs
+
+  publish:
+    needs: [check, image, chart]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v4.0.4
+      - name: Already published?
+        id: decide
+        run: node deploy/scripts/should-publish.mjs deploy/helm/blog-ai-backend/Chart.yaml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+      - name: Log in to GHCR
+        if: steps.decide.outputs.publishImage == 'true' || steps.decide.outputs.publishChart == 'true'
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Never overwrites: each piece is pushed only if its tag is absent.
+      # Rebuilt rather than shared with the image job: the base images are pinned by
+      # digest and the commit is the same, so the build is the same.
+      - name: Build and push the image
+        if: steps.decide.outputs.publishImage == 'true'
+        run: |
+          docker build -f apps/ai-backend/Dockerfile -t "${{ steps.decide.outputs.image }}" .
+          docker push "${{ steps.decide.outputs.image }}"
+      - name: Package and push the chart
+        if: steps.decide.outputs.publishChart == 'true'
+        run: |
+          helm package deploy/helm/blog-ai-backend --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/blog-ai-backend-${{ steps.decide.outputs.version }}.tgz" oci://ghcr.io/rst0070/charts

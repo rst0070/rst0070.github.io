@@ -1,0 +1,7 @@
+apiVersion: v2
+name: blog-ai-backend
+description: Chat backend for rst0070.github.io (Node server, answers from the site's content.json)
+type: application
+version: 0.1.0
+# The image tag this chart installs.
+appVersion: "0.1.0"
