@@ -91,7 +91,7 @@ jobs:
       - name: Validate the rendered chart
         run: helm template deploy/helm/blog-ai-backend --set ingress.enabled=true | kubeconform -strict -summary
       - name: Assert on the rendered chart and the publish decision
-        run: node --test deploy/test/chart.test.mjs deploy/test/publish.test.mjs deploy/test/hardening.test.mjs
+        run: node --test deploy/test/chart.test.mjs deploy/test/publish.test.mjs deploy/checks/hardening.test.mjs
 
   publish:
     needs: [check, image, chart]
