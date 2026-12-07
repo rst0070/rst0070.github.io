@@ -3,7 +3,7 @@ import { ToolCall, ToolSpec } from '../entity/llm'
 import { CatalogError } from '../error/catalog'
 import { ContentCatalog } from '../port/contentCatalog'
 import { ChatPolicy } from '../config'
-import { estimateTokens } from './chunking'
+import { estimateTokens } from './tokens'
 import { CitationLog } from './citationLog'
 import { formatSections } from './prompt'
 
