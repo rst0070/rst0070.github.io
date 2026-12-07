@@ -1,20 +1,21 @@
 import { CorsDeps, preflightResponse, withCors } from './cors'
 import { errorResponse, HttpError } from './respond'
 import { ChatRouteDeps, handleChat } from './route/chat'
-import { handlePrune, handleReindex, ReindexRouteDeps } from './route/reindex'
+import { handleHealthz, handleReadyz, HealthRouteDeps } from './route/health'
 
-export type RouteDeps = ChatRouteDeps & ReindexRouteDeps & CorsDeps
+export type RouteDeps = ChatRouteDeps & HealthRouteDeps & CorsDeps
 
 interface Route {
+    method: 'GET' | 'POST'
     handler: (request: Request, deps: RouteDeps) => Promise<Response>
     /** Called from browsers on other origins (the site), so it answers CORS. */
     cors: boolean
 }
 
 const ROUTES = new Map<string, Route>([
-    ['/chat', { handler: handleChat, cors: true }],
-    ['/admin/reindex', { handler: handleReindex, cors: false }],
-    ['/admin/reindex/prune', { handler: handlePrune, cors: false }],
+    ['/chat', { method: 'POST', handler: handleChat, cors: true }],
+    ['/healthz', { method: 'GET', handler: handleHealthz, cors: false }],
+    ['/readyz', { method: 'GET', handler: handleReadyz, cors: false }],
 ])
 
 export async function route(request: Request, deps: RouteDeps): Promise<Response> {
@@ -29,7 +30,7 @@ export async function route(request: Request, deps: RouteDeps): Promise<Response
 async function handle(request: Request, deps: RouteDeps, found: Route): Promise<Response> {
     try {
         if (found.cors && request.method === 'OPTIONS') return preflightResponse()
-        if (request.method !== 'POST') throw new HttpError(405, 'method-not-allowed')
+        if (request.method !== found.method) throw new HttpError(405, 'method-not-allowed')
         return await found.handler(request, deps)
     } catch (error) {
         return errorResponse(error)

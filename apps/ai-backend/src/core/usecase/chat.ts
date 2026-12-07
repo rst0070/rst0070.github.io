@@ -1,5 +1,5 @@
 import { ChatInput, ChatReply, ChatReplyStream, Message } from '../entity/chat'
-import { LlmMessage, ToolName } from '../entity/llm'
+import { CancelSignal, LlmMessage, ToolName } from '../entity/llm'
 import { ChatError } from '../error/chat'
 import { ModelError } from '../error/model'
 import { LlmPort } from '../port/llm'
@@ -12,6 +12,8 @@ import { TOOLS, runTool } from '../service/tools'
 export interface TurnOptions {
     /** Called once per tool call the model makes, as it happens. */
     onTool?: (tool: ToolName) => void
+    /** Aborted when the client goes away: cancels the model call in flight. */
+    signal?: CancelSignal
 }
 
 export class ChatUsecase {
@@ -37,7 +39,7 @@ export class ChatUsecase {
 
         for (let round = 0; ; round++) {
             const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
-            const result = await this.llm.stream({ messages, ...LLM_PRESETS.chat, ...(withTools ? { tools: TOOLS } : {}) })
+            const result = await this.llm.stream({ messages, ...LLM_PRESETS.chat, ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
             if (result.kind === 'text') return { citations: citations.list(), deltas: result.deltas }
             if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
 
