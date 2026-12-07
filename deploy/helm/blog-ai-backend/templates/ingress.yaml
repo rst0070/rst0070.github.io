@@ -6,12 +6,12 @@ metadata:
   labels:
     {{- include "blog-ai-backend.labels" . | nindent 4 }}
   annotations:
-    {{- /* SSE needs buffering off and long timeouts; user annotations cannot weaken them below. */}}
-    {{- $annotations := merge (dict "nginx.ingress.kubernetes.io/proxy-buffering" "off" "nginx.ingress.kubernetes.io/proxy-read-timeout" "300" "nginx.ingress.kubernetes.io/proxy-send-timeout" "300") (deepCopy .Values.ingress.annotations) }}
+    {{- /* SSE: buffering is always off and the timeouts are at least 300, whatever the user sets. */}}
+    {{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
     {{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-buffering" "off" }}
-    {{- range $key := list "proxy-read-timeout" "proxy-send-timeout" }}
-    {{- $full := printf "nginx.ingress.kubernetes.io/%s" $key }}
-    {{- if lt (int (get $annotations $full)) 300 }}{{ $_ := set $annotations $full "300" }}{{ end }}
+    {{- range $name := list "proxy-read-timeout" "proxy-send-timeout" }}
+    {{- $key := printf "nginx.ingress.kubernetes.io/%s" $name }}
+    {{- $_ := set $annotations $key (toString (max 300 (int (get $annotations $key)))) }}
     {{- end }}
     {{- toYaml $annotations | nindent 4 }}
 spec:

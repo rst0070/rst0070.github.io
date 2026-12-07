@@ -15,8 +15,7 @@ spec:
       labels:
         {{- include "blog-ai-backend.selector" . | nindent 8 }}
     spec:
-      # The server drains for up to 25 s after SIGTERM.
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -24,6 +23,19 @@ spec:
       containers:
         - name: blog-ai-backend
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 8080
@@ -39,7 +51,7 @@ spec:
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.existingSecret }}
+                  name: {{ required "existingSecret must name a Secret holding LLM_API_KEY" .Values.existingSecret }}
                   key: LLM_API_KEY
             - name: CONTENT_URL
               value: {{ .Values.content.url | quote }}

@@ -3,6 +3,12 @@ image:
   # Defaults to the chart appVersion.
   tag: ""
 imagePullSecrets: []
+# The server drains for up to 25 s after SIGTERM; the preStop sleep (5 s) lets
+# endpoints be removed first.
+terminationGracePeriodSeconds: 45
+# Resource name and label overrides; empty = blog-ai-backend.
+fullnameOverride: ""
+nameOverride: ""
 # Existing Secret in the release namespace; must hold the key LLM_API_KEY.
 existingSecret: blog-ai-backend
 llm:
@@ -17,6 +23,9 @@ resources: {}
 ingress:
   enabled: false
   className: nginx
+  # Empty = the rule matches every host (catch-all).
   host: ""
+  # Merged over the chart defaults: buffering is always off, the read and send
+  # timeouts are never lower than 300 (a higher value is kept).
   annotations: {}
   tls: []
