@@ -5,7 +5,7 @@ import { ModelError } from '../error/model'
 import { LlmPort } from '../port/llm'
 import { ContentCatalog } from '../port/contentCatalog'
 import { CHAT_POLICY, ChatPolicy, LLM_PRESETS } from '../config'
-import { CitationLog } from '../service/citation'
+import { CitationLog } from '../service/citationLog'
 import { buildSystemPrompt } from '../service/prompt'
 import { TOOLS, ToolName, runTool } from '../service/tools'
 
@@ -20,12 +20,7 @@ export class ChatUsecase {
         private readonly llm: LlmPort,
     ) {}
 
-    /**
-     * Validates, pre-searches, lets the model use tools for at most
-     * `maxToolRounds` rounds, then starts the answer. Everything that can
-     * refuse the turn rejects here, before any text. Only the final call's
-     * text is streamed, and the citations are complete by then.
-     */
+    /** Everything that can refuse the turn rejects here, before any text; citations are final by then. */
     async start(input: ChatInput, options: TurnOptions = {}): Promise<ChatReplyStream> {
         assertChattable(input.messages, CHAT_POLICY)
         const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)

@@ -4,7 +4,6 @@ export interface ToolCall {
     arguments: unknown
 }
 
-/** A function the model may call; `parameters` is a JSON Schema. */
 export interface ToolSpec {
     name: string
     description: string
@@ -20,7 +19,6 @@ export interface CompletionParams {
     messages: LlmMessage[]
     maxTokens: number
     temperature: number
-    /** Absent: the model must answer in text. */
     tools?: ToolSpec[]
 }
 
