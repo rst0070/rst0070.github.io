@@ -67,8 +67,9 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
         try {
             response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
                 method: 'POST',
-                // A CancelSignal is an AbortSignal on this platform; core cannot name the type.
-                signal: params.signal as AbortSignal | undefined,
+                // Core names the signal as a CancelSignal, which only an AbortSignal is on
+                // this platform; anything else cannot be handed to `fetch`, so it is ignored.
+                signal: params.signal instanceof AbortSignal ? params.signal : undefined,
                 headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
                 body: JSON.stringify({
                     model: this.model,

@@ -52,7 +52,7 @@ describe('DiContainer routes', () => {
         expect(await response.json()).toEqual({ error: 'unknown' })
     })
 
-    it('cancels the model call when the request is aborted', async () => {
+    it('cancels the model call when the request is aborted, without calling it a model failure', async () => {
         let seen: AbortSignal | null | undefined
         vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
             seen = init.signal
@@ -66,7 +66,7 @@ describe('DiContainer routes', () => {
         const response = await pending
 
         expect(seen?.aborted).toBe(true)
-        expect(response.status).toBe(502)
+        expect(response.status).toBe(499) // not answered as a model failure
     })
 
     it('answers preflights for the site, lets it read errors, and keeps health and unknown routes off CORS', async () => {

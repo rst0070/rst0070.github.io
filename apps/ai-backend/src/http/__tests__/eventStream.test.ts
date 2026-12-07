@@ -36,4 +36,45 @@ describe('eventStreamResponse', () => {
 
         expect(aborted).toBe(true)
     })
+
+    it('writes no ping while data keeps flowing', async () => {
+        const response = await eventStreamResponse(async () => ({
+            citations: [],
+            deltas: (async function* () {
+                for (let i = 0; i < 8; i++) {
+                    await sleep(20)
+                    yield `part ${i} `
+                }
+            })(),
+        }), { heartbeatMs: 80, signal: never })
+
+        const text = await response.text()
+
+        expect(text).not.toContain(': ping')
+        expect(text.match(/event: delta/g)).toHaveLength(8)
+        expect(text).toContain('event: done')
+    })
+
+    it('does not let a failing iterator return() escape when the client cancels', async () => {
+        const unhandled: unknown[] = []
+        const onUnhandled = (reason: unknown) => unhandled.push(reason)
+        process.on('unhandledRejection', onUnhandled)
+        const response = await eventStreamResponse(async () => ({
+            citations: [],
+            deltas: {
+                [Symbol.asyncIterator]: () => ({
+                    next: () => new Promise<IteratorResult<string>>(() => {}),
+                    return: () => Promise.reject(new Error('close failed')),
+                }),
+            },
+        }), { heartbeatMs: 1000, signal: never })
+
+        const reader = response.body!.getReader()
+        await reader.read() // citations
+        await reader.cancel()
+        await sleep(20)
+        process.off('unhandledRejection', onUnhandled)
+
+        expect(unhandled).toEqual([])
+    })
 })

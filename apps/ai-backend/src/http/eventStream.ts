@@ -51,7 +51,7 @@ export function eventStreamResponse(
         closed = true
         clearTimeout(timer)
         abort.abort()
-        void deltas?.return?.()
+        void deltas?.return?.().catch(() => {})
     }
     function write(chunk: Uint8Array): void {
         if (closed) return
@@ -79,7 +79,20 @@ export function eventStreamResponse(
     options.signal.addEventListener('abort', stop, { once: true })
     arm()
 
-    void run()
+    // `run` handles its own failures; this is the last line of defence, because
+    // an unhandled rejection ends the process and every other visitor's stream.
+    run().catch((error: unknown) => {
+        console.error(error)
+        if (closed) return
+        if (committed) {
+            write(encodeEvent('error', { error: describeError(error).code }))
+            finish()
+        } else {
+            closed = true
+            clearTimeout(timer)
+            resolveResponse(errorResponse(error))
+        }
+    })
     return response
 
     async function run(): Promise<void> {
@@ -99,11 +112,11 @@ export function eventStreamResponse(
             return
         }
         write(encodeEvent('citations', { citations: reply.citations }))
-        deltas = reply.deltas[Symbol.asyncIterator]()
         try {
+            deltas = reply.deltas[Symbol.asyncIterator]()
             for (;;) {
                 if (closed) {
-                    await deltas.return?.()
+                    await deltas.return?.().catch(() => {})
                     return
                 }
                 const next = await deltas.next()

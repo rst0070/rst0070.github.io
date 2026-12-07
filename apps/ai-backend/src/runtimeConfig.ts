@@ -23,11 +23,28 @@ export function loadRuntimeConfig(env: Record<string, string | undefined>): Runt
         return value
     }
 
+    /** An http(s) URL without trailing slashes and without the `/v1` the adapter adds. */
+    const baseUrl = (name: string): string => {
+        const raw = text(name)
+        if (raw === '') return raw
+        let url: URL
+        try {
+            url = new URL(raw)
+        } catch {
+            problems.push(`${name} must be an http(s) URL`)
+            return raw
+        }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') problems.push(`${name} must be an http(s) URL`)
+        const trimmed = raw.replace(/\/+$/, '')
+        if (/\/v1$/.test(trimmed)) problems.push(`${name} must not end in /v1: the adapter adds it`)
+        return trimmed
+    }
+
     const config: RuntimeConfig = {
         port: whole('PORT', 8080, 0),
         allowedOrigins: text('ALLOWED_ORIGINS', 'https://rst0070.github.io').split(',').map((origin) => origin.trim()).filter((origin) => origin !== ''),
         llm: {
-            baseUrl: text('LLM_BASE_URL'),
+            baseUrl: baseUrl('LLM_BASE_URL'),
             model: text('LLM_MODEL', 'gemma-4-26b-a4b-qat-gguf'),
             apiKey: text('LLM_API_KEY'),
         },

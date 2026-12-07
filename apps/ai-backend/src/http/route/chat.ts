@@ -17,7 +17,7 @@ export interface ChatRouteDeps {
 
 // Wire limits, checked before core runs, so parsing work stays bounded even if
 // a client never trims its history. Content limits are core's (CHAT_POLICY).
-const MAX_BODY_BYTES = 512 * 1024
+export const MAX_BODY_BYTES = 512 * 1024
 const MAX_MESSAGES = 50
 const MAX_SLUG_LENGTH = 200
 
@@ -33,7 +33,13 @@ export async function handleChat(request: Request, deps: ChatRouteDeps): Promise
     if (acceptsEventStream(request)) {
         return eventStreamResponse((hooks) => deps.chatUsecase.start(input, hooks), { heartbeatMs: deps.heartbeatMs, signal: request.signal })
     }
-    return json(await deps.chatUsecase.reply(input, { signal: request.signal }))
+    try {
+        return json(await deps.chatUsecase.reply(input, { signal: request.signal }))
+    } catch (error) {
+        // The client went away: nobody reads the answer, and it is not a model failure.
+        if (request.signal.aborted) return new Response(null, { status: 499 })
+        throw error
+    }
 }
 
 function parseChatInput(body: unknown): ChatInput {
