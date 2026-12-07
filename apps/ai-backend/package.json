@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
-    "start": "tsx src/server.ts",
+    "build": "esbuild src/server.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/server.js",
+    "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json && tsc -p tsconfig.script.json",
     "lint": "eslint .",
     "test": "vitest run",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.3",
+    "esbuild": "0.28.2",
     "eslint": "10.10.0",
     "eslint-import-resolver-typescript": "4.4.5",
     "eslint-plugin-import-x": "4.17.1",

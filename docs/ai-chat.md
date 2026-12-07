@@ -139,7 +139,10 @@ small GPU, not a budget.
 | Section size | 500 tokens | `CHAT_POLICY.maxSectionTokens` |
 | Idle time on a stream | a `: ping` every 15 s | `HEARTBEAT_SECONDS` |
 
-A second visitor waits behind the first; there is no queue and no busy code. The model is
+The rate limit trusts `CF-Connecting-IP`, which Cloudflare overwrites. So the pod must be
+reachable only through the tunnel and the ingress behind it; anyone who reaches it
+directly can send any value and skip the limit. A second visitor waits behind the first;
+there is no queue and no busy code. The model is
 named by `LLM_MODEL` (default `gemma-4-26b-a4b-qat-gguf`), behind `LLM_BASE_URL`.
 
 ## Why it is built this way
@@ -164,7 +167,7 @@ apps/ai-backend/src/
 ├── core/
 │   ├── config.ts            # CHAT_POLICY, LLM_PRESETS
 │   ├── usecase/chat.ts      # the turn: validate, window, pre-search, tool loop, stream
-│   └── service/             # prompt.ts, tools.ts, citationLog.ts
+│   └── service/             # prompt.ts, tools.ts, citationLog.ts, tokens.ts
 ├── adapter/                 # OpenAI-compatible LLM (llama-swap), site content catalog
 └── http/                    # routes, CORS, rate limit, SSE, Node adapter
 apps/ai-backend/script/
@@ -187,6 +190,10 @@ To judge answers without the UI, write a question file and run it:
 ```sh
 pnpm --filter @rst0070/ai-backend ask script/questions.example.json > answers.md
 ```
+
+In production the server runs as plain `node dist/server.js` (`pnpm build`, then `pnpm
+start`). On SIGTERM it stops accepting connections and lets answers in flight finish for
+up to 25 seconds before exiting, so a rollout does not cut a chat mid-answer.
 
 The first answer after an idle GPU waits for the model to load; the pings keep the stream
 open meanwhile.

@@ -31,11 +31,19 @@ Anything else is 404 (`/admin/reindex*` is gone), a wrong method 405.
   The response is committed by its first write (ping, status or citations). A turn refused before that (bad request, `ChatError`, a model refusing the call) is an ordinary JSON error. A client that disconnects aborts the model call.
 - **CORS.** `/chat` answers preflights and adds `Access-Control-Allow-Origin` (errors included) for origins in `ALLOWED_ORIGINS`. It is not access control: non-browser clients ignore it.
 - **Rate limit.** `/chat` allows 5 requests a minute per `CF-Connecting-IP` (`unknown` when absent), counted in process, before reading the body. Over that: 429 `too-many-requests`.
+  - **Network exposure.** The header is only trustworthy because Cloudflare overwrites it. The pod must be reachable only through the Cloudflare tunnel and the ingress behind it. A caller that reaches the pod directly (another pod, a port-forward, an ingress host outside the tunnel) can send a new value on every request and is never limited. Restricting that exposure is deployment (vm-deploy-tool), not this package.
+- **Body size.** A `/chat` body is at most 512 KiB (`MAX_BODY_BYTES` in `route/chat.ts`, the only limit). The Node adapter buffers at most that plus one byte and the route answers 413 `body-too-large` with CORS headers. A failure of the adapter itself (a request that `Request` refuses) is a 500 without CORS.
+- **Client disconnect.** The request's `signal` aborts when the client goes away, which cancels the model call. On the JSON path nothing is answered or logged as a model failure (the 499 is never read).
 - Errors are `{ error: code }` with these statuses:
   - Request shape: 400.
   - `ChatError`: 400, except `no-source`, which is 404 (never produced now).
   - `ModelError`: `rate-limited` is 429 (llama-swap 429), `unknown` is 502 (unreachable, 5xx, a bad stream). `quota-exhausted` is never produced.
   - Not ready: 503 `not-ready`. Rate limit: 429. Unknown path: 404. Wrong method: 405. Anything else: 500.
+
+## Process lifecycle
+
+- `pnpm build` bundles `src/server.ts` with esbuild into `dist/server.js` (Node 22, ESM, dependencies included, gitignored). `pnpm start` runs it with plain `node`, so production needs no `tsx` and no dev dependencies. `pnpm dev` runs the sources under `tsx watch`.
+- On `SIGTERM` or `SIGINT` the process stops accepting connections and stops refreshing the catalog, lets requests in flight (event streams included) finish for up to 25 seconds (under Kubernetes' 30 second grace period), then cuts what is left and exits.
 
 ## Runtime configuration
 
@@ -45,7 +53,7 @@ Read by `server.ts` from the environment (`runtimeConfig.ts`).
 |---|---|---|
 | `PORT` | listen port | `8080` |
 | `ALLOWED_ORIGINS` | comma-separated CORS origins | `https://rst0070.github.io` |
-| `LLM_BASE_URL` | OpenAI-compatible base, without `/v1` | required |
+| `LLM_BASE_URL` | OpenAI-compatible base, an http(s) URL without `/v1` (trailing slashes are stripped, a trailing `/v1` fails startup) | required |
 | `LLM_MODEL` | model name sent to llama-swap | `gemma-4-26b-a4b-qat-gguf` |
 | `LLM_API_KEY` | bearer key for llama-swap (secret) | required |
 | `CONTENT_URL` | the site's `content.json` | `https://rst0070.github.io/ai/content.json` |
@@ -69,16 +77,16 @@ adapter/          LlmPort over llama-swap, ContentCatalog over the site's conten
 ```
 src/
   server.ts                Node entry, startServer(env, options)
-  runtimeConfig.ts         env → settings, defaults and required values
+  runtimeConfig.ts         env → settings, defaults, required values and URL checks
   refreshLoop.ts           catalog refresh schedule
   diContainer.ts           the only module naming concrete adapters
   core/
-    entity/                chat (Message, ChatInput, ChatReply, Citation), content, llm, chunk
+    entity/                chat (Message, ChatInput, ChatReply, Citation), content, llm
     port/                  LlmPort, ContentCatalog
     error/                 ChatError, ModelError, CatalogError
     usecase/               ChatUsecase (+ assertChattable, contextWindow, retrievalQuery)
-    service/               prompt, tools, citationLog, chunking (estimateTokens)
-    config.ts              CHAT_POLICY, LLM_PRESETS, CHUNKING_POLICY
+    service/               prompt, tools, citationLog, tokens (estimateTokens)
+    config.ts              CHAT_POLICY, LLM_PRESETS
   adapter/                 OpenAiCompatibleLlmAdapter, SiteContentCatalog, sse
   http/                    router, cors, request, respond, rateLimiter, eventStream, nodeAdapter, route/{chat,health}
 script/                    Node entry points run with tsx: ask.ts
@@ -86,7 +94,7 @@ script/                    Node entry points run with tsx: ask.ts
 
 ## Layer rules
 
-1. **Core imports nothing but core and pure packages.** Core may import other `core/` files and `@rst0070/content` (the pure entry). Anything else is banned, including `@rst0070/content/node`. Enforced by ESLint as an allowlist.
+1. **Core imports nothing but core and pure packages.** Core may import other `core/` files and `@rst0070/content` (the pure entry; nothing uses it today). Anything else is banned, including `@rst0070/content/node`. Enforced by ESLint as an allowlist.
 2. **Core uses ECMAScript only.** No `fetch`, `Request`, `crypto`, `TextEncoder`, `console`, `process` or `AbortSignal` (core's `CancelSignal` is the part it needs). `tsconfig.core.json` (`lib: ["ES2022"]`, `types: []`) enforces this as an allowlist, even though the package as a whole has Node types.
 3. **Ports wrap the outside world.** The model server and the site's content are ports.
 4. **Vendor details stop at the adapter.** Request and response shapes, stream parsing and error codes live in `adapter/`.
@@ -94,7 +102,7 @@ script/                    Node entry points run with tsx: ask.ts
 6. **Adapters import only `core/entity`, `core/port` and `core/error`.**
 7. **`http/` consumes usecases only**, plus core entities and errors. It never imports adapters, ports or services. Each route declares a `*Deps` interface, and `DiContainer` implements them all. HTTP-only concerns (the rate limiter, allowed origins, the heartbeat) are declared in `http/` too and handed through the container; core never sees them.
 8. **Usecases are classes whose dependencies arrive in the constructor.** Dep-free policy is a module-level export beside its usecase.
-9. **Dependencies are delivered, never fetched.** Only `server.ts` reads `process.env`.
+9. **Dependencies are delivered, never fetched.** Only `server.ts` reads the environment, as `process.env` or `import { env } from 'node:process'`.
 10. **`script/` is its own entry.** It may import `core/entity` and `core/service`. Its HTTP calls are plain `fetch`.
 11. **One container per request; process-wide state is created by `server.ts` and handed in.** The container, and so the usecase and the model adapter, is rebuilt per request. Only two things outlive a request: the catalog (written only by its own load and refresh, every read sees one consistent copy) and the rate limiter. There is no other module-level mutable state.
 12. **`diContainer.ts` is imported only by `server.ts`** and its own test.

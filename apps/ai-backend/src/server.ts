@@ -9,6 +9,7 @@ import { HEARTBEAT_SECONDS } from './http/eventStream'
 import { nodeListener } from './http/nodeAdapter'
 import { InProcessRateLimiter } from './http/rateLimiter'
 import { route } from './http/router'
+import { MAX_BODY_BYTES } from './http/route/chat'
 import { startRefreshLoop } from './refreshLoop'
 import { loadRuntimeConfig } from './runtimeConfig'
 
@@ -21,10 +22,17 @@ export interface ServerOptions {
     catalog?: RefreshableCatalog
     /** Replaces the 15 second SSE heartbeat. */
     heartbeatMs?: number
+    /** How long `close()` lets in-flight requests finish before cutting them. Default 25 s, under Kubernetes' 30 s grace. */
+    drainMs?: number
 }
 
 export interface RunningServer {
     port: number
+    /**
+     * Stops accepting connections and refreshing the catalog, lets requests in
+     * flight (event streams included) finish for up to `drainMs`, then cuts
+     * what is left.
+     */
     close(): Promise<void>
 }
 
@@ -45,7 +53,7 @@ export async function startServer(env: Record<string, string | undefined>, optio
         allowedOrigins: config.allowedOrigins,
         llm: config.llm,
         heartbeatMs,
-    }))))
+    })), { maxBodyBytes: MAX_BODY_BYTES }))
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
         server.listen(config.port, resolve)
@@ -56,15 +64,30 @@ export async function startServer(env: Record<string, string | undefined>, optio
         port: (server.address() as AddressInfo).port,
         close: () => new Promise<void>((resolve) => {
             stopRefreshing()
-            server.close(() => resolve())
-            server.closeAllConnections()
+            const cut = setTimeout(() => server.closeAllConnections(), options.drainMs ?? 25_000)
+            server.close(() => {
+                clearTimeout(cut)
+                resolve()
+            })
+            server.closeIdleConnections()
         }),
     }
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
     startServer(process.env).then(
-        (server) => console.log(`ai-backend listening on :${server.port}`),
+        (server) => {
+            console.log(`ai-backend listening on :${server.port}`)
+            let stopping = false
+            for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+                process.on(signal, () => {
+                    if (stopping) return
+                    stopping = true
+                    console.log(`${signal}: draining`)
+                    void server.close().then(() => process.exit(0))
+                })
+            }
+        },
         (error: unknown) => {
             console.error(error)
             process.exitCode = 1
