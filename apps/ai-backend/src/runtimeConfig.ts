@@ -1,7 +1,9 @@
+import { LLM_PRESETS } from './core/config'
+
 export interface RuntimeConfig {
     port: number
     allowedOrigins: string[]
-    llm: { baseUrl: string, model: string, apiKey: string }
+    llm: { baseUrl: string, model: string, apiKey: string, maxTokens: number, reasoningBudget: number }
     contentUrl: string
     contentRefreshSeconds: number
 }
@@ -47,10 +49,13 @@ export function loadRuntimeConfig(env: Record<string, string | undefined>): Runt
             baseUrl: baseUrl('LLM_BASE_URL'),
             model: text('LLM_MODEL', 'gemma-4-26b-a4b-qat-gguf'),
             apiKey: text('LLM_API_KEY'),
+            maxTokens: whole('LLM_MAX_TOKENS', LLM_PRESETS.chat.maxTokens, 1),
+            reasoningBudget: whole('LLM_REASONING_BUDGET', LLM_PRESETS.chat.reasoningBudget, 0),
         },
         contentUrl: text('CONTENT_URL', 'https://rst0070.github.io/ai/content.json'),
         contentRefreshSeconds: whole('CONTENT_REFRESH_SECONDS', 300, 1),
     }
+    if (config.llm.reasoningBudget >= config.llm.maxTokens) problems.push('LLM_REASONING_BUDGET must be below LLM_MAX_TOKENS: reasoning counts within it')
     if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`)
     return config
 }

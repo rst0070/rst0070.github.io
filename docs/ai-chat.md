@@ -136,6 +136,7 @@ small GPU, not a budget.
 | Messages the model sees | last 6 | `CHAT_POLICY.contextWindow` |
 | Sections pre-searched | 5 | `CHAT_POLICY.topK` |
 | Tool rounds | 3, then an answer without tools | `CHAT_POLICY.maxToolRounds` |
+| Reply length | 1536 tokens, of which at most 512 reasoning (`thinking_budget_tokens`) | Chart `llm.maxTokens`, `llm.reasoningBudget` (`LLM_MAX_TOKENS`, `LLM_REASONING_BUDGET`); defaults in `LLM_PRESETS.chat` |
 | Section size | 500 tokens | `CHAT_POLICY.maxSectionTokens` |
 | Idle time on a stream | a `: ping` every 15 s | `HEARTBEAT_SECONDS` |
 

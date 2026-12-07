@@ -64,4 +64,23 @@ describe('OpenAI-compatible LLM adapter', () => {
         const limited = await adapterFor((_req, res) => { res.statusCode = 429; res.end('slow') })
         await expect(limited.stream(params)).rejects.toMatchObject({ code: 'rate-limited' })
     })
+
+    it('caps reasoning with thinking_budget_tokens only when a budget is given', async () => {
+        const bodies: Record<string, unknown>[] = []
+        const adapter = await adapterFor((req, res) => {
+            let raw = ''
+            req.on('data', (c) => { raw += c })
+            req.on('end', () => {
+                bodies.push(JSON.parse(raw) as Record<string, unknown>)
+                res.setHeader('content-type', 'text/event-stream')
+                res.end([event({ content: 'ok' }), 'data: [DONE]\n\n'].join(''))
+            })
+        })
+
+        await adapter.stream({ ...params, reasoningBudget: 512 })
+        await adapter.stream(params)
+
+        expect(bodies[0]).toMatchObject({ thinking_budget_tokens: 512 })
+        expect(bodies[1]).not.toHaveProperty('thinking_budget_tokens')
+    })
 })

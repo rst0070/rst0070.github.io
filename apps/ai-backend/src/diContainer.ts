@@ -1,4 +1,5 @@
 import { OpenAiCompatibleLlmAdapter } from './adapter/openAiLlm'
+import { LLM_PRESETS } from './core/config'
 import { ContentCatalog } from './core/port/contentCatalog'
 import { ChatUsecase } from './core/usecase/chat'
 import { CorsDeps } from './http/cors'
@@ -13,7 +14,8 @@ export interface Bindings {
     /** Shared by every request, so the counts survive them. */
     chatRateLimiter: RateLimiter
     allowedOrigins: string[]
-    llm: { baseUrl: string, model: string, apiKey: string }
+    /** maxTokens and reasoningBudget override LLM_PRESETS.chat. */
+    llm: { baseUrl: string, model: string, apiKey: string, maxTokens: number, reasoningBudget: number }
     heartbeatMs: number
 }
 
@@ -31,7 +33,10 @@ export class DiContainer implements ChatRouteDeps, HealthRouteDeps, CorsDeps {
     constructor(bindings: Bindings) {
         const llm = new OpenAiCompatibleLlmAdapter(bindings.llm.baseUrl, bindings.llm.model, bindings.llm.apiKey)
         this.catalog = bindings.catalog
-        this.chatUsecase = new ChatUsecase(bindings.catalog, llm, { tools: true })
+        this.chatUsecase = new ChatUsecase(bindings.catalog, llm, {
+            tools: true,
+            preset: { ...LLM_PRESETS.chat, maxTokens: bindings.llm.maxTokens, reasoningBudget: bindings.llm.reasoningBudget },
+        })
         this.chatRateLimiter = bindings.chatRateLimiter
         this.allowedOrigins = bindings.allowedOrigins
         this.heartbeatMs = bindings.heartbeatMs

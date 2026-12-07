@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Message } from '../entity/chat'
 import { ChatError } from '../error/chat'
+import { CHAT_POLICY, LLM_PRESETS } from '../config'
 import { assertChattable, contextWindow, retrievalQuery } from '../usecase/chat'
 
 const user = (content: string): Message => ({ role: 'user', content })
@@ -63,5 +64,20 @@ describe('assertChattable', () => {
 
     it('accepts a valid conversation', () => {
         expect(codeOf([user('hi'), assistant('hello'), user('x'.repeat(10))])).toBeUndefined()
+    })
+})
+
+describe('LLM_PRESETS.chat', () => {
+    // Gemma drafts its whole answer while reasoning; uncapped, a long question
+    // spent all of maxTokens there and came back empty.
+    it('caps reasoning well below maxTokens, leaving room for the answer', () => {
+        const { maxTokens, reasoningBudget } = LLM_PRESETS.chat
+        expect(reasoningBudget).toBeGreaterThan(0)
+        expect(maxTokens - reasoningBudget).toBeGreaterThanOrEqual(1000)
+    })
+
+    it('keeps the longest answer under maxMessageLength, since the client sends it back', () => {
+        const charsPerTokenAtMost = 5
+        expect(LLM_PRESETS.chat.maxTokens * charsPerTokenAtMost).toBeLessThanOrEqual(CHAT_POLICY.maxMessageLength)
     })
 })

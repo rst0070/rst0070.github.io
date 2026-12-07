@@ -36,3 +36,14 @@ test('blog_ai_backend_onprem__ac_16 renders a 1-replica Deployment with probes, 
     const lint = spawnSync('kubeconform', ['-strict', '-summary'], { input: result.stdout, encoding: 'utf-8' })
     assert.equal(lint.status, 0, lint.stdout + lint.stderr)
 })
+
+test('passes the reply length and reasoning budget from values to the server', () => {
+    const env = (args) => {
+        const result = spawnSync('helm', ['template', CHART, ...args], { encoding: 'utf-8' })
+        assert.equal(result.status, 0, result.stderr)
+        const value = (name) => new RegExp(`name: ${name}\\s+value: "(\\d+)"`).exec(result.stdout)?.[1]
+        return [value('LLM_MAX_TOKENS'), value('LLM_REASONING_BUDGET')]
+    }
+    assert.deepEqual(env([]), ['1536', '512'])
+    assert.deepEqual(env(['--set', 'llm.maxTokens=4096', '--set', 'llm.reasoningBudget=1024']), ['4096', '1024'])
+})
