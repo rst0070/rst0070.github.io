@@ -10,6 +10,8 @@ export interface ToolSpec {
     parameters: object
 }
 
+export type ToolName = 'search' | 'read'
+
 export type LlmMessage =
     | { role: 'system' | 'user', content: string }
     | { role: 'assistant', content: string, toolCalls?: ToolCall[] }

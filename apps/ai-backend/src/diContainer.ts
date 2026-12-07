@@ -1,7 +1,6 @@
 import { WorkersAiEmbeddingAdapter } from './adapter/embedding'
 import { WorkersAiLlmAdapter } from './adapter/llm'
 import { ContentCatalog } from './core/port/contentCatalog'
-import { LlmPort } from './core/port/llm'
 import { ChatUsecase } from './core/usecase/chat'
 import { ReindexUsecase } from './core/usecase/reindex'
 import { CorsDeps } from './http/cors'
@@ -34,11 +33,9 @@ export class DiContainer implements ChatRouteDeps, ReindexRouteDeps, CorsDeps {
 
     constructor(bindings: Bindings) {
         const embedding = new WorkersAiEmbeddingAdapter(bindings.ai, EMBEDDING_MODEL)
-        const workersAi = new WorkersAiLlmAdapter(bindings.ai, CHAT_MODEL)
-        // Workers AI answers in text only, so every turn ends without tool calls.
-        const llm: LlmPort = { stream: async (params) => ({ kind: 'text', deltas: await workersAi.stream(params) }) }
+        const llm = new WorkersAiLlmAdapter(bindings.ai, CHAT_MODEL)
         const chunkRepository = new VectorizeChunkRepository(bindings.vectorize)
-        this.chatUsecase = new ChatUsecase(bindings.catalog, llm)
+        this.chatUsecase = new ChatUsecase(bindings.catalog, llm, { tools: false })
         this.chatRateLimiter = bindings.chatRateLimiter
         this.reindexUsecase = new ReindexUsecase(chunkRepository, embedding)
         this.reindexSecret = bindings.reindexSecret

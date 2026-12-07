@@ -201,7 +201,7 @@ describe('POST /chat', () => {
         const chatCall = ai.calls.at(-1)!
         const messages = chatCall.inputs.messages as { role: string, content: string }[]
         expect(messages.map((message) => message.role)).toEqual(['system', 'user'])
-        expect(messages[0].content).toContain('### Note A > Intro (/notes/a')
+        expect(messages[0].content).toContain('### [1] Note A > Intro (/notes/a')
     })
 
     it('limits retrieval to the note given by slug', async () => {

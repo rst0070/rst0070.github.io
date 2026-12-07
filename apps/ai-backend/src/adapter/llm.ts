@@ -1,5 +1,6 @@
-import { CompletionParams } from '../core/entity/llm'
+import { CompletionParams, CompletionResult } from '../core/entity/llm'
 import { ModelError } from '../core/error/model'
+import { LlmPort } from '../core/port/llm'
 import { sseData } from './sse'
 import { runModel, toModelError } from './workersAiError'
 
@@ -9,14 +10,14 @@ export interface ChatModel {
     inputs?: Record<string, unknown>
 }
 
-/** Text-only completions: no tool calling. Replaced by the OpenAI-compatible adapter (PR 4). */
-export class WorkersAiLlmAdapter {
+/** Text-only completions: `tools` are ignored. Replaced by the OpenAI-compatible adapter (PR 4). */
+export class WorkersAiLlmAdapter implements LlmPort {
     constructor(
         private readonly ai: Ai,
         private readonly model: ChatModel,
     ) {}
 
-    async stream(params: CompletionParams): Promise<AsyncIterable<string>> {
+    async stream(params: CompletionParams): Promise<CompletionResult> {
         // Model ids are plain strings from the catalog, so this uses the
         // binding's untyped overload; with `stream: true` it resolves to a
         // ReadableStream of server-sent events.
@@ -30,7 +31,7 @@ export class WorkersAiLlmAdapter {
         if (!(output instanceof ReadableStream)) {
             throw new ModelError('unknown', `Expected a stream from ${this.model.id}`)
         }
-        return this.deltas(output)
+        return { kind: 'text', deltas: this.deltas(output) }
     }
 
     private async *deltas(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {

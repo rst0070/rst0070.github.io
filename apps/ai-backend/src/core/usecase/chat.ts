@@ -1,5 +1,5 @@
 import { ChatInput, ChatReply, ChatReplyStream, Message } from '../entity/chat'
-import { LlmMessage } from '../entity/llm'
+import { LlmMessage, ToolName } from '../entity/llm'
 import { ChatError } from '../error/chat'
 import { ModelError } from '../error/model'
 import { LlmPort } from '../port/llm'
@@ -7,7 +7,7 @@ import { ContentCatalog } from '../port/contentCatalog'
 import { CHAT_POLICY, ChatPolicy, LLM_PRESETS } from '../config'
 import { CitationLog } from '../service/citationLog'
 import { buildSystemPrompt } from '../service/prompt'
-import { TOOLS, ToolName, runTool } from '../service/tools'
+import { TOOLS, runTool } from '../service/tools'
 
 export interface TurnOptions {
     /** Called once per tool call the model makes, as it happens. */
@@ -18,10 +18,12 @@ export class ChatUsecase {
     constructor(
         private readonly catalog: ContentCatalog,
         private readonly llm: LlmPort,
+        /** False when the model behind `llm` cannot call tools: it is neither offered them nor told of them. */
+        private readonly options: { tools: boolean } = { tools: true },
     ) {}
 
     /** Everything that can refuse the turn rejects here, before any text; citations are final by then. */
-    async start(input: ChatInput, options: TurnOptions = {}): Promise<ChatReplyStream> {
+    async start(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReplyStream> {
         assertChattable(input.messages, CHAT_POLICY)
         const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)
 
@@ -29,29 +31,31 @@ export class ChatUsecase {
         const citations = new CitationLog()
         citations.add(preSearch)
         const messages: LlmMessage[] = [
-            { role: 'system', content: buildSystemPrompt(this.catalog.documents(), preSearch, { slug: input.slug }) },
+            { role: 'system', content: buildSystemPrompt(this.catalog.documents(), preSearch, (slug) => citations.number(slug), { slug: input.slug, tools: this.options.tools }) },
             ...window,
         ]
 
         for (let round = 0; ; round++) {
-            const withTools = round < CHAT_POLICY.maxToolRounds
+            const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
             const result = await this.llm.stream({ messages, ...LLM_PRESETS.chat, ...(withTools ? { tools: TOOLS } : {}) })
             if (result.kind === 'text') return { citations: citations.list(), deltas: result.deltas }
             if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
 
             messages.push({ role: 'assistant', content: '', toolCalls: result.calls })
-            for (const call of result.calls) {
-                if (call.name === 'search' || call.name === 'read') options.onTool?.(call.name)
-                const outcome = runTool(call, this.catalog, CHAT_POLICY.topK)
-                citations.add(outcome.sections)
-                messages.push({ role: 'tool', toolCallId: call.id, content: outcome.content })
+            for (const [i, call] of result.calls.entries()) {
+                let content = 'Error: too many tool calls this round'
+                if (i < CHAT_POLICY.maxToolCallsPerRound) {
+                    if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
+                    content = runTool(call, this.catalog, citations, CHAT_POLICY)
+                }
+                messages.push({ role: 'tool', toolCallId: call.id, content })
             }
         }
     }
 
     /** The whole reply at once: `start`, with the text collected. */
-    async reply(input: ChatInput, options: TurnOptions = {}): Promise<ChatReply> {
-        const { citations, deltas } = await this.start(input, options)
+    async reply(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReply> {
+        const { citations, deltas } = await this.start(input, turn)
         let content = ''
         for await (const delta of deltas) content += delta
         return { message: { role: 'assistant', content: content.trim() }, citations }

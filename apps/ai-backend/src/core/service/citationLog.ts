@@ -11,4 +11,9 @@ export class CitationLog {
     list(): Citation[] {
         return [...this.bySlug.values()]
     }
+
+    /** The document's number in the answer: its 1-based place in `list()`, which only ever grows at the end. */
+    number(slug: string): number {
+        return [...this.bySlug.keys()].indexOf(slug) + 1
+    }
 }

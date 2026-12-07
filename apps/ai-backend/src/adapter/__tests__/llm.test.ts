@@ -45,6 +45,13 @@ class FakeAi {
     }
 }
 
+/** The answer text of a completion that is not a tool call. */
+async function textOf(adapter: WorkersAiLlmAdapter): Promise<AsyncIterable<string>> {
+    const result = await adapter.stream(params)
+    if (result.kind !== 'text') throw new Error('expected text')
+    return result.deltas
+}
+
 async function collect(iterable: AsyncIterable<string>): Promise<string[]> {
     const items: string[] = []
     for await (const item of iterable) items.push(item)
@@ -84,7 +91,7 @@ describe('WorkersAiLlmAdapter.stream', () => {
         const ai = new FakeAi(() => byteStream(GPT_OSS_STREAM))
         const adapter = new WorkersAiLlmAdapter(ai as unknown as Ai, model)
 
-        const deltas = await collect(await adapter.stream(params))
+        const deltas = await collect(await textOf(adapter))
 
         expect(deltas).toEqual(['안녕', '하세요, hello!'])
         expect(ai.calls[0]).toEqual({ reasoning_effort: 'low', messages: params.messages, max_tokens: 100, temperature: 0.3, stream: true })
@@ -93,7 +100,7 @@ describe('WorkersAiLlmAdapter.stream', () => {
     it('reads the older { response } stream shape', async () => {
         const adapter = new WorkersAiLlmAdapter(new FakeAi(() => byteStream('data: {"response":"Hi"}\n\ndata: {"response":" there"}\n\ndata: [DONE]\n\n')) as unknown as Ai, model)
 
-        expect(await collect(await adapter.stream(params))).toEqual(['Hi', ' there'])
+        expect(await collect(await textOf(adapter))).toEqual(['Hi', ' there'])
     })
 
     it('rejects before streaming when the call is refused', async () => {
@@ -107,14 +114,14 @@ describe('WorkersAiLlmAdapter.stream', () => {
     it('fails when reasoning used up max_tokens and no answer text came', async () => {
         const stream = [chunk({ reasoning_content: 'Thinking' }), chunk({}, 'length'), 'data: [DONE]\n\n'].join('')
         const adapter = new WorkersAiLlmAdapter(new FakeAi(() => byteStream(stream)) as unknown as Ai, model)
-        const deltas = await adapter.stream(params)
+        const deltas = await textOf(adapter)
 
         await expect(collect(deltas)).rejects.toThrow(/finish reason: length/)
     })
 
     it('fails on an unexpected event or a non-stream output', async () => {
         const adapter = new WorkersAiLlmAdapter(new FakeAi(() => byteStream(`${chunk({ content: 'a' })}data: {"errors":[{"message":"boom"}]}\n\n`)) as unknown as Ai, model)
-        const deltas = (await adapter.stream(params))[Symbol.asyncIterator]()
+        const deltas = (await textOf(adapter))[Symbol.asyncIterator]()
 
         expect(await deltas.next()).toEqual({ done: false, value: 'a' })
         await expect(deltas.next()).rejects.toBeInstanceOf(ModelError)
