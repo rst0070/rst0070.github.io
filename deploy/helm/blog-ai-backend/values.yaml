@@ -1,0 +1,22 @@
+image:
+  repository: ghcr.io/rst0070/blog-ai-backend
+  # Defaults to the chart appVersion.
+  tag: ""
+imagePullSecrets: []
+# Existing Secret in the release namespace; must hold the key LLM_API_KEY.
+existingSecret: blog-ai-backend
+llm:
+  baseUrl: http://llama-swap:8000
+  model: gemma-4-26b-a4b-qat-gguf
+content:
+  url: https://rst0070.github.io/ai/content.json
+  refreshSeconds: 300
+allowedOrigins:
+  - https://rst0070.github.io
+resources: {}
+ingress:
+  enabled: false
+  className: nginx
+  host: ""
+  annotations: {}
+  tls: []

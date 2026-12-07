@@ -1,0 +1,38 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "blog-ai-backend.fullname" . }}
+  labels:
+    {{- include "blog-ai-backend.labels" . | nindent 4 }}
+  annotations:
+    {{- /* SSE needs buffering off and long timeouts; user annotations cannot weaken them below. */}}
+    {{- $annotations := merge (dict "nginx.ingress.kubernetes.io/proxy-buffering" "off" "nginx.ingress.kubernetes.io/proxy-read-timeout" "300" "nginx.ingress.kubernetes.io/proxy-send-timeout" "300") (deepCopy .Values.ingress.annotations) }}
+    {{- $_ := set $annotations "nginx.ingress.kubernetes.io/proxy-buffering" "off" }}
+    {{- range $key := list "proxy-read-timeout" "proxy-send-timeout" }}
+    {{- $full := printf "nginx.ingress.kubernetes.io/%s" $key }}
+    {{- if lt (int (get $annotations $full)) 300 }}{{ $_ := set $annotations $full "300" }}{{ end }}
+    {{- end }}
+    {{- toYaml $annotations | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - {{- with .Values.ingress.host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "blog-ai-backend.fullname" . }}
+                port:
+                  name: http
+{{- end }}

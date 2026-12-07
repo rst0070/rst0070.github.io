@@ -1,5 +1,7 @@
 # Checks apps/ai-backend (the chat server) on every pull request and on pushes
-# to main: typecheck, lint (the layer rules) and tests. It deploys nothing.
+# to main: typecheck, lint (the layer rules) and tests; builds and smoke-tests
+# the image; lints and renders the Helm chart. On main, publishes the image and
+# the chart to GHCR when the chart version is not there yet.
 name: ai-backend
 
 on:
@@ -45,3 +47,87 @@ jobs:
         run: pnpm lint
       - name: Test
         run: pnpm test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -f apps/ai-backend/Dockerfile -t blog-ai-backend:test .
+      - name: Run it and call /healthz
+        run: |
+          docker run -d --name smoke -p 8080:8080 \
+            -e LLM_BASE_URL=http://127.0.0.1:1 -e LLM_API_KEY=stub \
+            -e CONTENT_URL=http://127.0.0.1:1/content.json blog-ai-backend:test
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/healthz && exit 0
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Setup Helm
+        uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar -xz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+      - name: Lint the chart
+        run: helm lint deploy/helm/blog-ai-backend
+      - name: Validate the rendered chart
+        run: helm template deploy/helm/blog-ai-backend --set ingress.enabled=true | kubeconform -strict -summary
+      - name: Assert on the rendered chart and the publish decision
+        run: node --test deploy/test/chart.test.mjs deploy/test/publish.test.mjs
+
+  publish:
+    needs: [check, image, chart]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Setup Helm
+        uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Already published?
+        id: decide
+        run: node deploy/scripts/should-publish.mjs deploy/helm/blog-ai-backend/Chart.yaml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to GHCR
+        if: steps.decide.outputs.publish == 'true'
+        uses: docker/login-action@v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the image
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          docker build -f apps/ai-backend/Dockerfile -t "${{ steps.decide.outputs.image }}" .
+          docker push "${{ steps.decide.outputs.image }}"
+      - name: Package and push the chart
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          helm package deploy/helm/blog-ai-backend --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/blog-ai-backend-${{ steps.decide.outputs.version }}.tgz" oci://ghcr.io/rst0070/charts
