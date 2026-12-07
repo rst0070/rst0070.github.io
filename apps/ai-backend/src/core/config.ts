@@ -9,6 +9,8 @@ export interface ChatPolicy {
     maxMessageLength: number
     /** Characters in the text embedded for retrieval. */
     maxRetrievalQueryLength: number
+    /** Estimated tokens of text in one catalog section, so a tool result cannot fill the context. */
+    maxSectionTokens: number
 }
 
 export const CHAT_POLICY: ChatPolicy = {
@@ -18,6 +20,7 @@ export const CHAT_POLICY: ChatPolicy = {
     // what LLM_PRESETS.chat.maxTokens can produce.
     maxMessageLength: 8000,
     maxRetrievalQueryLength: 1000,
+    maxSectionTokens: 500,
 }
 
 export interface LlmPreset {
