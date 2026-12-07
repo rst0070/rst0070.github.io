@@ -1,45 +1,29 @@
 import { ChatInput, ChatReply, ChatReplyStream, Message } from '../entity/chat'
 import { ChatError } from '../error/chat'
-import { EmbeddingPort } from '../port/embedding'
 import { LlmPort } from '../port/llm'
-import { ChunkRepository } from '../repository/chunk'
-import { CHAT_POLICY, ChatPolicy, LLM_PRESETS } from '../config'
-import { citationsFrom } from '../service/citation'
-import { buildSystemPrompt } from '../service/prompt'
+import { ContentCatalog } from '../port/contentCatalog'
+import { ChatPolicy } from '../config'
+
+export interface TurnOptions {
+    /** Called once per tool call the model makes. */
+    onTool?: (tool: 'search' | 'read') => void
+}
 
 export class ChatUsecase {
     constructor(
-        private readonly chunkRepository: ChunkRepository,
-        private readonly embedding: EmbeddingPort,
+        private readonly catalog: ContentCatalog,
         private readonly llm: LlmPort,
     ) {}
 
-    /**
-     * Validates, retrieves and starts the completion. Everything that can
-     * refuse the turn (ChatError, a ModelError from embedding or from starting
-     * the completion) rejects here, before any text is produced.
-     */
-    async start(input: ChatInput): Promise<ChatReplyStream> {
-        assertChattable(input.messages, CHAT_POLICY)
-        const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)
-
-        const [vector] = await this.embedding.embed([retrievalQuery(window, CHAT_POLICY)])
-        const sources = await this.chunkRepository.searchByVector(vector, CHAT_POLICY.topK, { slug: input.slug })
-        if (sources.length === 0) throw new ChatError('no-source')
-
-        const deltas = await this.llm.stream({
-            messages: [{ role: 'system', content: buildSystemPrompt(sources, { slug: input.slug }) }, ...window],
-            ...LLM_PRESETS.chat,
-        })
-        return { citations: citationsFrom(sources), deltas }
+    async start(_input: ChatInput, _options: TurnOptions = {}): Promise<ChatReplyStream> {
+        void this.catalog
+        void this.llm
+        return { citations: [], deltas: (async function* () {})() }
     }
 
-    /** The whole reply at once: `start`, with the text collected. */
-    async reply(input: ChatInput): Promise<ChatReply> {
-        const { citations, deltas } = await this.start(input)
-        let content = ''
-        for await (const delta of deltas) content += delta
-        return { message: { role: 'assistant', content: content.trim() }, citations }
+    async reply(input: ChatInput, options: TurnOptions = {}): Promise<ChatReply> {
+        const { citations } = await this.start(input, options)
+        return { message: { role: 'assistant', content: '' }, citations }
     }
 }
 
