@@ -18,7 +18,7 @@ function sse(deltas: string[]): Response {
 function send(path: string, init: RequestInit = {}) {
     const container = new DiContainer({
         catalog: new FakeCatalog(), chatRateLimiter: new InProcessRateLimiter(), allowedOrigins: [SITE],
-        llm: { baseUrl: 'http://llm:8000', model: 'm', apiKey: 'k' }, heartbeatMs: 60_000,
+        llm: { baseUrl: 'http://llm:8000', model: 'm', apiKey: 'k', maxTokens: 900, reasoningBudget: 128 }, heartbeatMs: 60_000,
     })
     return route(new Request(`https://ai.example${path}`, { method: 'POST', ...init }), container)
 }
@@ -41,6 +41,16 @@ describe('DiContainer routes', () => {
         const [url, init] = fetchStub.mock.calls[0] as unknown as [string, RequestInit]
         expect(url).toBe('http://llm:8000/v1/chat/completions')
         expect(JSON.parse(init.body as string).tools).toHaveLength(2)
+    })
+
+    it('sends the configured reply length and reasoning budget to llama-swap', async () => {
+        const fetchStub = vi.fn(async () => sse(['ok']))
+        vi.stubGlobal('fetch', fetchStub)
+
+        await ask()
+
+        const [, init] = fetchStub.mock.calls[0] as unknown as [string, RequestInit]
+        expect(JSON.parse(init.body as string)).toMatchObject({ max_tokens: 900, thinking_budget_tokens: 128 })
     })
 
     it('maps a failing llama-swap to 502 unknown', async () => {
