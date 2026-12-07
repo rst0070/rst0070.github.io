@@ -5,6 +5,9 @@ import path from 'node:path'
 import { findSiteContent } from '@rst0070/content/node'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildSite } from './build'
+import { WEB_ROOT, walk } from './html'
+
+const REPO_ROOT = path.resolve(WEB_ROOT, '../..')
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'site-content-'))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -39,6 +42,15 @@ describe('site content', () => {
         ])
     })
 
+    it('blog_ai_backend_onprem__ac_1_portfolio_title_ignores_headings_inside_code_fences', () => {
+        const root = path.join(tmp, 'content-fenced')
+        mkdirSync(path.join(root, 'notes', '24'), { recursive: true })
+        writeFileSync(path.join(root, 'portfolio.md'), '```sh\n# not a title\n```\n\n# Real Title\n')
+        writeFileSync(path.join(root, 'portfolio.ko.md'), '```sh\n# only a comment\n```\n\n본문\n')
+        const titles = findSiteContent(root).documents.map((d) => d.title)
+        expect(titles).toEqual(['Real Title', 'portfolio-ko'])
+    })
+
     it('blog_ai_backend_onprem__ac_1_build_writes_dist_ai_content_json', () => {
         const outDir = path.join(tmp, 'dist')
         const built = buildSite(outDir, {})
@@ -49,7 +61,16 @@ describe('site content', () => {
         const urls = Object.fromEntries(content.documents.map((d: { slug: string; url: string }) => [d.slug, d.url]))
         expect(urls.portfolio).toBe('/portfolio')
         expect(urls['portfolio-ko']).toBe('/ko/portfolio')
-        expect(content.documents.some((d: { slug: string }) => d.slug.includes('_'))).toBe(false)
-        expect(content.documents.length).toBeGreaterThan(3)
+
+        // Expected slugs come from the real content dir, listed independently of the loader.
+        const files = walk(path.join(REPO_ROOT, 'content', 'notes')).filter((f) => f.endsWith('.md'))
+        const drafts = files.filter((f) => path.basename(f).startsWith('_'))
+        expect(drafts.length, 'content/ has a "_" note, so the check below is not vacuous').toBeGreaterThan(0)
+        const published = files
+            .filter((f) => !path.basename(f).startsWith('_'))
+            .map((f) => path.dirname(f) + '-' + path.basename(f, '.md'))
+        expect(content.documents.map((d: { slug: string }) => d.slug).sort()).toEqual(
+            [...published, 'portfolio', 'portfolio-ko'].sort(),
+        )
     }, 300_000)
 })
