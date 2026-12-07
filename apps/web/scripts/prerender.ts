@@ -66,6 +66,13 @@ async function main() {
         }
         await write('sitemap.xml', sitemapXml(entry.sitemapEntries()))
         await write('robots.txt', robotsTxt)
+        // What the chat backend may read: the same notes and portfolios the pages above render.
+        const { findSiteContent } = (await vite.ssrLoadModule('@rst0070/content/node')) as {
+            findSiteContent(contentRoot: string): unknown
+        }
+        // The root the pages were rendered from, so the two cannot drift apart.
+        const { CONTENT_ROOT } = (await vite.ssrLoadModule('/src/infra/content.ts')) as { CONTENT_ROOT: string }
+        await write('ai/content.json', JSON.stringify(findSiteContent(CONTENT_ROOT)))
         console.log(`Prerendered ${routes.length} pages, sitemap.xml and robots.txt into ${path.relative(ROOT, DIST) || '.'}/`)
     } finally {
         await vite.close()
