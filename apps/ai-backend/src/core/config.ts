@@ -11,6 +11,12 @@ export interface ChatPolicy {
     maxRetrievalQueryLength: number
     /** Estimated tokens of text in one catalog section, so a tool result cannot fill the context. */
     maxSectionTokens: number
+    /** Rounds in which the model may call tools; the next call carries no tools. */
+    maxToolRounds: number
+    /** Tool calls run in one round; the rest get an error result. */
+    maxToolCallsPerRound: number
+    /** Estimated tokens of text in one tool result. */
+    maxToolResultTokens: number
 }
 
 export const CHAT_POLICY: ChatPolicy = {
@@ -21,6 +27,9 @@ export const CHAT_POLICY: ChatPolicy = {
     maxMessageLength: 8000,
     maxRetrievalQueryLength: 1000,
     maxSectionTokens: 500,
+    maxToolRounds: 3,
+    maxToolCallsPerRound: 3,
+    maxToolResultTokens: 2000,
 }
 
 export interface LlmPreset {

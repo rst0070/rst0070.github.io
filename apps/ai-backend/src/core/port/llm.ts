@@ -1,10 +1,6 @@
-import { CompletionParams } from '../entity/llm'
+import { CompletionParams, CompletionResult } from '../entity/llm'
 
 export interface LlmPort {
-    /**
-     * Starts a completion. Resolves once the model has accepted the call, so
-     * a refused call (quota, rate limit) rejects here, before any text; the
-     * iterable then yields the answer's text as it is generated.
-     */
-    stream(params: CompletionParams): Promise<AsyncIterable<string>>
+    /** Resolves once the model has accepted the call (a refusal rejects here): tool calls, or the answer's text as it streams. */
+    stream(params: CompletionParams): Promise<CompletionResult>
 }
