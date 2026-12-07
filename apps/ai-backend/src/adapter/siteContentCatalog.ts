@@ -9,12 +9,16 @@ export interface SiteContentCatalogOptions {
     maxSectionTokens: number
     /** Give up on a fetch after this long. */
     timeoutMs?: number
+    /** Told why a refresh kept the old copy. Defaults to console.error. */
+    onError?: (reason: string) => void
 }
 
 interface IndexedSection extends Section {
-    /** Lower-cased heading and text, searched as one string. */
-    haystack: string
-    headingHaystack: string
+    /** Whole lower-cased words of the text and heading, with counts. */
+    words: Map<string, number>
+    headingWords: Set<string>
+    /** Character bigrams of the Hangul words, for particle-tolerant Korean matching. */
+    grams: Set<string>
 }
 
 interface Snapshot {
@@ -32,19 +36,29 @@ export class SiteContentCatalog implements ContentCatalog {
 
     constructor(private readonly options: SiteContentCatalogOptions) {}
 
-    /** Never rejects: a failed refresh leaves the last good copy in place. */
-    async refresh(): Promise<void> {
+    /**
+     * Never rejects: a failed refresh leaves the last good copy in place, tells
+     * `onError` why and returns false.
+     */
+    async refresh(): Promise<boolean> {
         try {
             const response = await fetch(this.options.url, {
                 signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
             })
-            if (response.status !== 200) return
+            if (response.status !== 200) return this.fail(`status ${response.status}`)
             const content: unknown = await response.json()
-            if (!isSiteContent(content)) return
+            if (!isSiteContent(content)) return this.fail('invalid content.json')
             this.snapshot = buildSnapshot(content.documents, this.options.maxSectionTokens)
-        } catch {
-            // Network failure or invalid JSON: keep serving the last good copy.
+            return true
+        } catch (error) {
+            return this.fail(error instanceof Error ? error.message : String(error))
         }
+    }
+
+    private fail(reason: string): false {
+        const message = `content refresh from ${this.options.url} failed (${reason}); keeping the last good copy`
+        ;(this.options.onError ?? console.error)(message)
+        return false
     }
 
     isReady(): boolean {
@@ -52,11 +66,11 @@ export class SiteContentCatalog implements ContentCatalog {
     }
 
     documents(): DocumentSummary[] {
-        return this.snapshot?.documents ?? []
+        return (this.snapshot?.documents ?? []).map((document) => ({ ...document, headings: [...document.headings] }))
     }
 
     search(query: string, options: { slug?: string, limit: number }): Section[] {
-        const words = [...new Set(query.toLowerCase().split(NON_WORD).filter(Boolean))]
+        const words = [...new Set(tokenize(query))]
         if (words.length === 0) return []
         const ranked: { section: IndexedSection, score: number }[] = []
         for (const section of this.snapshot?.sections ?? []) {
@@ -75,23 +89,41 @@ export class SiteContentCatalog implements ContentCatalog {
             throw new CatalogError('unknown-document', `No document "${slug}"`)
         }
         if (heading === undefined) return inDocument.map(toSection)
-        const matches = inDocument.filter((section) => section.heading === heading)
-        if (matches.length === 0) throw new CatalogError('unknown-section', `No section "${heading}" in "${slug}"`)
-        return matches.map(toSection)
+        const match = inDocument.find((section) => section.heading === heading)
+        if (!match) throw new CatalogError('unknown-section', `No section "${heading}" in "${slug}"`)
+        return [toSection(match)]
     }
 }
 
 const NON_WORD = /[^\p{L}\p{N}]+/u
+const HANGUL = /[\u3131-\u318e\uac00-\ud7a3]/
 const HEADING = /^#{1,6}\s+(.+?)\s*#*\s*$/
 const FENCE = /^\s*(```|~~~)/
+const STOPWORDS = new Set(['the', 'is', 'are', 'was', 'of', 'to', 'in', 'on', 'and', 'or', 'an', 'it', 'do', 'what', 'how', 'this', 'that'])
+/** A Hangul query word matches by bigrams when at least this share of them occur in the section. */
+const MIN_GRAM_SHARE = 0.5
 
-/** Distinct query words found, weighted above plain repeats, with heading hits counting extra. */
+/** Lower-cased whole words, without one-character words and stopwords. */
+function tokenize(text: string): string[] {
+    return text.toLowerCase().split(NON_WORD).filter((word) => word.length > 1 && !STOPWORDS.has(word))
+}
+
+function bigrams(word: string): string[] {
+    return Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2))
+}
+
+/** Per query word: whole-word hits (10 plus repeats), or the Hangul bigram share, plus a heading bonus. */
 function scoreOf(section: IndexedSection, words: string[]): number {
     let score = 0
     for (const word of words) {
-        const occurrences = section.haystack.split(word).length - 1
-        if (occurrences > 0) score += 10 + Math.min(occurrences, 10)
-        if (section.headingHaystack.includes(word)) score += 5
+        const count = section.words.get(word) ?? 0
+        if (count > 0) score += 10 + Math.min(count, 10)
+        else if (HANGUL.test(word)) {
+            const grams = bigrams(word)
+            const share = grams.filter((gram) => section.grams.has(gram)).length / grams.length
+            if (share >= MIN_GRAM_SHARE) score += 10 * share
+        }
+        if (section.headingWords.has(word)) score += 5
     }
     return score
 }
@@ -125,41 +157,68 @@ function splitSections(document: SiteDocument, maxSectionTokens: number): Indexe
         else raw[raw.length - 1].lines.push(line)
     }
     const sections: IndexedSection[] = []
+    const used = new Set<string>()
     for (const { heading, lines } of raw) {
-        const text = capTokens(lines.join('\n').trim(), maxSectionTokens)
-        if (text === '') continue
-        sections.push({
-            slug: document.slug,
-            title: document.title,
-            url: document.url,
-            heading,
-            text,
-            haystack: `${heading}\n${text}`.toLowerCase(),
-            headingHaystack: heading.toLowerCase(),
+        splitToCap(lines.join('\n').trim(), maxSectionTokens).forEach((text, part) => {
+            const unique = uniqueHeading(part === 0 ? heading : `${heading} (${part + 1})`, used)
+            const words = new Map<string, number>()
+            for (const word of tokenize(`${unique}\n${text}`)) words.set(word, (words.get(word) ?? 0) + 1)
+            sections.push({
+                slug: document.slug,
+                title: document.title,
+                url: document.url,
+                heading: unique,
+                text,
+                words,
+                headingWords: new Set(tokenize(unique)),
+                grams: new Set([...words.keys()].filter((word) => HANGUL.test(word)).flatMap(bigrams)),
+            })
         })
     }
     return sections
 }
 
-/** Keeps the longest prefix within the budget: about 4 ASCII characters, or 1 other character, per token. */
-function capTokens(text: string, maxTokens: number): string {
-    let tokens = 0
-    let end = 0
-    for (const char of text) {
-        tokens += char.charCodeAt(0) < 128 ? 0.25 : 1
-        if (tokens > maxTokens) return text.slice(0, end).trimEnd()
-        end += char.length
+/** `Name`, then `Name (2)`, `Name (3)`... so a heading names one section of its document. */
+function uniqueHeading(heading: string, used: Set<string>): string {
+    let candidate = heading
+    for (let n = 2; used.has(candidate); n++) candidate = `${heading} (${n})`
+    used.add(candidate)
+    return candidate
+}
+
+/** Splits text into consecutive parts within the token budget, preferably at a line or word break. */
+function splitToCap(text: string, maxTokens: number): string[] {
+    const parts: string[] = []
+    let rest = text
+    while (rest !== '') {
+        let tokens = 0
+        let end = 0
+        for (const char of rest) {
+            tokens += char.charCodeAt(0) < 128 ? 0.25 : 1
+            if (tokens > maxTokens) break
+            end += char.length
+        }
+        if (end < rest.length) {
+            const head = rest.slice(0, end)
+            const cut = Math.max(head.lastIndexOf('\n'), head.lastIndexOf(' '))
+            if (cut > end / 2) end = cut
+        }
+        if (end === 0) end = rest.codePointAt(0)! > 0xffff ? 2 : 1
+        parts.push(rest.slice(0, end).trim())
+        rest = rest.slice(end).trim()
     }
-    return text
+    return parts
 }
 
 function isSiteContent(value: unknown): value is SiteContent {
     if (typeof value !== 'object' || value === null) return false
     const { version, documents } = value as Record<string, unknown>
-    return version === 1 && Array.isArray(documents) && documents.every((document) => {
+    const valid = version === 1 && Array.isArray(documents) && documents.length > 0 && documents.every((document) => {
         if (typeof document !== 'object' || document === null) return false
         const { slug, title, url, date, markdown } = document as Record<string, unknown>
         return typeof slug === 'string' && typeof title === 'string' && typeof url === 'string'
             && typeof markdown === 'string' && (date === undefined || typeof date === 'string')
     })
+    // Duplicate slugs would merge two documents' sections in `read`.
+    return valid && new Set((documents as SiteDocument[]).map((document) => document.slug)).size === documents.length
 }
