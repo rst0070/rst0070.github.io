@@ -35,10 +35,14 @@ export const CHAT_POLICY: ChatPolicy = {
 export interface LlmPreset {
     maxTokens: number
     temperature: number
+    reasoningBudget: number
 }
 
 export const LLM_PRESETS = {
-    // Reasoning models count reasoning tokens against maxTokens, so leave room
-    // beyond the visible answer.
-    chat: { maxTokens: 1536, temperature: 0.3 },
+    // Reasoning counts against maxTokens. Uncapped, the model drafted whole
+    // answers while reasoning and ran out before writing one, so reasoning gets
+    // its own budget and the rest (about 1000 tokens) is left for the answer.
+    // maxTokens stays low because the answer comes back as a message, which
+    // CHAT_POLICY.maxMessageLength limits.
+    chat: { maxTokens: 1536, temperature: 0.3, reasoningBudget: 512 },
 } satisfies Record<string, LlmPreset>

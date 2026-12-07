@@ -29,6 +29,8 @@ export interface CompletionParams {
     messages: LlmMessage[]
     maxTokens: number
     temperature: number
+    /** Most tokens the model may spend reasoning before it answers; counted within maxTokens. Unset: no cap. */
+    reasoningBudget?: number
     tools?: ToolSpec[]
     /** Aborting cancels the call, even while the model is still loading. */
     signal?: CancelSignal

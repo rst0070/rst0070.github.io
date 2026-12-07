@@ -77,6 +77,8 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
                     messages: params.messages.map(toOpenAiMessage),
                     max_tokens: params.maxTokens,
                     temperature: params.temperature,
+                    // llama.cpp's per-request reasoning cap; servers without one ignore it.
+                    ...(params.reasoningBudget !== undefined ? { thinking_budget_tokens: params.reasoningBudget } : {}),
                     ...(params.tools?.length ? {
                         tools: params.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
                     } : {}),
