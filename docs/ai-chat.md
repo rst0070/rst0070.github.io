@@ -2,8 +2,8 @@
 
 A reader opens the chat on any page and asks a question. The answer is generated from the
 site's own notes and portfolio, streams in as it is written, and ends with links to the
-notes it came from. This page shows the whole loop, what it costs, and why it is built this
-way. The Worker's exact contract lives in
+notes it came from. This page shows the whole loop, what bounds it, and why it is built
+this way. The server's exact contract lives in
 [apps/ai-backend/ARCHITECTURE.md](../apps/ai-backend/ARCHITECTURE.md).
 
 ## One question, end to end
@@ -12,107 +12,92 @@ way. The Worker's exact contract lives in
 sequenceDiagram
     participant R as Reader
     participant W as Chat widget, apps/web
-    participant K as Worker, apps/ai-backend
-    participant AI as Workers AI
-    participant V as Vectorize
+    participant K as Node server, apps/ai-backend
+    participant C as Catalog, in memory
+    participant L as llama-swap
     R->>W: "What are the key takeaways?"
     W->>K: POST /chat with messages and optional slug, Accept text/event-stream
-    K->>K: validate, keep the last 6 messages
-    K->>AI: embed(user messages, newest first)
-    AI-->>K: query vector
-    K->>V: top 5 chunks, filter slug if given
-    V-->>K: chunks (text, title, url)
-    K->>AI: chat([system prompt with sources, ...messages], stream)
+    K->>K: not ready? rate limit, validate, keep the last 6 messages
+    K->>C: pre-search(user messages, slug)
+    K-->>W: ": ping" while nothing else is written
+    loop at most 3 rounds
+        K->>L: chat(system prompt, messages, tools)
+        L-->>K: tool calls: search or read
+        K-->>W: event: status { tool }
+        K->>C: search(query, slug?) or read(slug, heading?)
+    end
+    K->>L: final chat, no tools, stream
     K-->>W: event: citations [{slug,title,url}]
-    AI-->>K: text deltas
-    K-->>W: event: delta { text } ...
-    K-->>W: event: done
+    L-->>K: text deltas
+    K-->>W: event: delta { text } ... then done
     W-->>R: Markdown answer, [1] linked to its source
 ```
 
-The Worker is stateless. There is no session and no chat history on the server. The
-browser sends the conversation so far on every turn, and the Worker retrieves again every
-turn.
+The server keeps no session and no chat history. The browser sends the conversation so far
+on every turn, and the server searches again every turn. The only state that outlives a
+request is the catalog and the per-IP request counts.
 
-## Indexing: how the notes get into Vectorize
+## Content: how the notes reach the server
 
-Chunking and embedding happen in CI, not in the Worker, because the Free plan's CPU limit
-per request is too small for it.
-
-```text
-push to main
-  .github/workflows/ai-backend.yaml
-    changes            # classify the diff: worker changed? which content changed?
-    deploy             # wrangler deploy, only if apps/ai-backend changed
-    index
-      changed-files.sh                     # the push's content paths
-      pnpm reindex --paths-from changed.txt
-        chunkNote / chunkPortfolio         # core/service/chunking.ts, in Node
-        POST /admin/reindex/prune          # drop chunks the document no longer has
-        POST /admin/reindex                # Worker embeds and upserts, 50 chunks a request
-```
-
-A note is split at headings once a chunk is big enough, code blocks are never split, and
-each chunk starts with `title > heading path` so the model knows where a passage sits:
+The site build publishes every published note, the English portfolio and the Korean
+portfolio as one file, `https://rst0070.github.io/ai/content.json`. The server loads it at
+startup and again every `CONTENT_REFRESH_SECONDS` (300), so a content change needs no
+backend deploy.
 
 ```text
-chunk(note)
-  for each block in markdown
-    if block is a fenced code block
-      append whole block, never split
-    else if block is a heading and chunk has >= 300 tokens
-      close chunk, start a new one
-    else if chunk would exceed 500 tokens
-      close chunk, carry the last ~60 tokens of sentences into the next one
-  prefix every chunk with "title > h1 > h2"
-  cap text at 8000 UTF-8 bytes (Vectorize metadata limit)
+startup
+  catalog.refresh()                 # GET content.json, split into sections, build the keyword index
+  until the first success: retry every 10 s    # /readyz is 503, and /chat answers 503 not-ready
+every CONTENT_REFRESH_SECONDS
+  catalog.refresh()                 # a bad status or bad JSON keeps the last good copy
 ```
 
-Vectorize cannot list an index, so pruning works by probing. A chunk's ID is derived from
-`(slug, index)`, and the indexer tells the Worker how many chunks each document has now:
+There is no embedding model and no vector index. With about 80 documents, a document list
+in the prompt plus keyword search is enough, and it leaves the GPU to the chat model.
+
+## Tools
+
+The model can call two tools, at most 3 rounds per turn. Both reach only the published
+documents; nothing fetches a URL.
 
 ```text
-prune(slug, keep)
-  stale = []
-  for from = keep; from < 512; from += 16
-    ids = [id(slug, from) .. id(slug, from + 16)]
-    found = vectorize.getByIds(ids)
-    if found is empty: break
-    stale += found
-  deleteByIds(stale)
+search { query, slug? }   -> ranked sections (slug, title, heading, text)
+read   { slug, heading? } -> that document's sections, or that one section
+bad arguments, unknown slug or heading -> an error text the model reads; the turn goes on
 ```
 
-A deleted, renamed, or `_`-prefixed (draft) note arrives as `keep: 0`, which removes it.
+A server-side search on the question runs first and its results go into the prompt, so a
+simple question costs one model call. On a note page the pre-search is limited to that
+note, while the model's own `search` covers the whole site.
 
 ## The prompt
 
-Retrieved sources go into the single system message. The reader's messages reach the model
-unchanged.
+The pre-search results and the document list go into the single system message. The
+reader's messages reach the model unchanged.
 
 ```text
 You answer questions about rst0070.github.io, the personal site of Wonbin Kim ...
 
 Rules:
-- Answer only from the sources below. If they do not cover the question, say so.
+- Answer only from the site's content, using the search and read tools to find more of it.
 - Reply in the language of the user's latest message.
-- Cite sources by number in square brackets, like [1].
+- Cite sources by the number in their heading, like [1].
 - Keep answers concise.
-- The reader is on the page "<title>" (<url>), source [n].   # only when scoped to a page
+- The reader is on the page "<title>" (<url>), slug <slug>.    # only when scoped to a page
 
-Sources:
+Documents:
+- <slug>: <title> (<date>) [<heading> | <heading> | ...]
 
-[1] <note title> (/notes/<slug>)
-<chunk text>
+Sections found for the question:
 
-<chunk text>
-
----
-
-[2] ...
+### [1] <title> > <heading> (<url>, slug: <slug>)
+<section text>
 ```
 
-Citations are one per note, in rank order, and `[n]` in the answer is citation `n - 1`.
-The widget turns each marker into a link.
+Citations are the documents whose sections the model was shown, in first-seen order, sent
+once before the first word of the answer. `[n]` in the answer is citation `n - 1`. The
+widget turns each marker into a link. Answer text streams only from the call made without
+tools, so text from a tool round never reaches the reader.
 
 ## The widget
 
@@ -127,7 +112,7 @@ The widget turns each marker into a link.
       <ol aria-label="Sources">
 ```
 
-Scope follows the page. On a note, retrieval is filtered to that note and the prompt names
+Scope follows the page. On a note, the pre-search is limited to that note and the prompt names
 it, so "this post" means what the reader expects:
 
 ```text
@@ -138,84 +123,66 @@ on a page load in the same tab (sessionStorage key "chat")
 ```
 
 The widget is not rendered at all unless `VITE_AI_API_URL` was set at build time,
-so a checkout without a Worker still builds a working site.
+so a checkout without a backend still builds a working site.
 
-## What it costs and where the limits are
+## What bounds it
 
-Everything runs on Cloudflare's Free plan.
+The model runs on the local GPU, so there is no per-token bill. The limits protect one
+small GPU, not a budget.
 
 | Limit | Value | Where it is set |
 |---|---|---|
-| Requests per reader | 5 a minute per IP | `ratelimits` in `wrangler.jsonc` |
+| Requests per reader | 5 a minute per `CF-Connecting-IP`, in process | `http/rateLimiter.ts` |
 | Messages the model sees | last 6 | `CHAT_POLICY.contextWindow` |
-| Chunks retrieved | 5 | `CHAT_POLICY.topK` |
-| Chunk size | 300 to 500 tokens, 60 overlap | `CHUNKING_POLICY` |
-| Hard ceiling | Workers AI daily Neuron allowance | Cloudflare, not configurable |
+| Sections pre-searched | 5 | `CHAT_POLICY.topK` |
+| Tool rounds | 3, then an answer without tools | `CHAT_POLICY.maxToolRounds` |
+| Section size | 500 tokens | `CHAT_POLICY.maxSectionTokens` |
+| Idle time on a stream | a `: ping` every 15 s | `HEARTBEAT_SECONDS` |
 
-The rate limit is a brake, not a quota. It is counted per Cloudflare location and is
-eventually consistent. When the daily allowance is gone the Worker answers
-`quota-exhausted` and the widget says so.
-
-Models are named in one place, `apps/ai-backend/src/modelCatalog.ts`:
-
-| Role | Model | Note |
-|---|---|---|
-| Embedding | `@cf/baai/bge-m3` | 1024 dimensions, multilingual. Changing it means recreating the index. |
-| Chat | `@cf/openai/gpt-oss-20b` | `reasoning_effort: low`. Reasoning tokens count against `maxTokens`. |
+The rate limit trusts `CF-Connecting-IP`, which Cloudflare overwrites. So the pod must be
+reachable only through the tunnel and the ingress behind it; anyone who reaches it
+directly can send any value and skip the limit. A second visitor waits behind the first;
+there is no queue and no busy code. The model is
+named by `LLM_MODEL` (default `gemma-4-26b-a4b-qat-gguf`), behind `LLM_BASE_URL`.
 
 ## Why it is built this way
 
 - **The site stays static.** No server renders pages, so hosting is free and the only
-  moving part is one Worker that can fail without taking the site down.
+  moving part is one backend that can fail without taking the site down.
 - **The client holds the history.** No store to run, nothing to expire, no personal data
-  at rest. The Worker keeps only the last six messages anyway.
-- **Chunking runs in CI.** The Free plan's CPU budget per request is small. Chunking a
-  whole corpus is a batch job, so it runs where batch jobs are cheap.
-- **Retrieval happens every turn.** It costs one embedding call and keeps the Worker
-  stateless. Sending citations back and forth would save nothing.
-- **Chunks carry their heading path.** A passage that says "Constraint > Context window"
-  answers better than the same passage bare.
-- **Pruning by probing.** It looks odd, but it is the only way to follow deletions on an
-  index that cannot be listed, and it never races the same run's writes because prune
-  always happens before upsert.
-- **Everything Cloudflare-specific is behind an interface.** `src/core` is plain
-  TypeScript with no `fetch`, no `crypto`, no `console`. ESLint and a second `tsconfig`
-  enforce it, so the retrieval logic is unit-tested with fakes and could move to another
-  runtime.
+  at rest. The server keeps only the last six messages anyway.
+- **Tools instead of vectors.** An embedding model does not fit next to the chat model on
+  a 16 GB GPU, and a listed catalog plus keyword search is enough for a site this size.
+- **Status and pings.** A cold model load or several tool rounds can outlast an idle
+  timeout, so the stream says it is alive. The widget ignores both.
+- **Everything outside is behind an interface.** `src/core` is plain TypeScript with no
+  `fetch`, no `crypto`, no `console`. ESLint and a second `tsconfig` enforce it, so the
+  turn logic is unit-tested with fakes.
 
 ## Where to look
 
 ```text
 apps/ai-backend/src/
-├── index.ts                 # Worker entry: env -> container -> router
-├── modelCatalog.ts          # the two model ids
+├── server.ts                # Node entry: env -> catalog, limiter -> container -> router
 ├── core/
-│   ├── config.ts            # CHAT_POLICY, LLM_PRESETS, CHUNKING_POLICY
-│   ├── usecase/chat.ts      # the turn: validate, window, retrieve, prompt, stream
-│   ├── usecase/reindex.ts   # embed + upsert, prune
-│   └── service/             # prompt.ts, citation.ts, chunking.ts
-├── adapter/                 # Workers AI embedding and chat
-├── repositories/            # Vectorize, including the probe-based prune
-└── http/                    # routes, auth, CORS, rate limit, SSE
+│   ├── config.ts            # CHAT_POLICY, LLM_PRESETS
+│   ├── usecase/chat.ts      # the turn: validate, window, pre-search, tool loop, stream
+│   └── service/             # prompt.ts, tools.ts, citationLog.ts, tokens.ts
+├── adapter/                 # OpenAI-compatible LLM (llama-swap), site content catalog
+└── http/                    # routes, CORS, rate limit, SSE, Node adapter
 apps/ai-backend/script/
-├── reindex.ts               # the indexer CI runs
 └── ask.ts                   # run a question file against /chat, for eval
 apps/web/src/islands/chat/   # the widget
 ```
 
 ## Running it locally
 
-Once, create the Vectorize index and its metadata index (see
-[make-it-yours.md](make-it-yours.md#2-create-the-cloudflare-resources)) and copy
-`apps/ai-backend/.dev.vars.example` to `.dev.vars`.
-
 ```sh
-# terminal 1: the Worker, against the real Workers AI and Vectorize
-pnpm --filter @rst0070/ai-backend dev
+# terminal 1: the server, against a llama-swap you can reach
+LLM_BASE_URL=http://<gpu-host>:8000 LLM_API_KEY=... pnpm --filter @rst0070/ai-backend dev
 
-# terminal 2: fill the index, then the site with the widget pointed at the Worker
-pnpm --filter @rst0070/ai-backend reindex
-VITE_AI_API_URL=http://localhost:8787 pnpm --filter @rst0070/web dev
+# terminal 2: the site with the widget pointed at the server
+VITE_AI_API_URL=http://localhost:8080 pnpm --filter @rst0070/web dev
 ```
 
 To judge answers without the UI, write a question file and run it:
@@ -224,5 +191,9 @@ To judge answers without the UI, write a question file and run it:
 pnpm --filter @rst0070/ai-backend ask script/questions.example.json > answers.md
 ```
 
-`wrangler dev` spends the same daily Neurons as production, and new vectors take a few
-seconds to become searchable.
+In production the server runs as plain `node dist/server.js` (`pnpm build`, then `pnpm
+start`). On SIGTERM it stops accepting connections and lets answers in flight finish for
+up to 25 seconds before exiting, so a rollout does not cut a chat mid-answer.
+
+The first answer after an idle GPU waits for the model to load; the pings keep the stream
+open meanwhile.

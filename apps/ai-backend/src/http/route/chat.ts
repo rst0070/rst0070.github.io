@@ -2,34 +2,44 @@ import { ChatInput, Message } from '../../core/entity/chat'
 import { ChatUsecase } from '../../core/usecase/chat'
 import { acceptsEventStream, eventStreamResponse } from '../eventStream'
 import { badRequest, isRecord, readJson } from '../request'
+import { RateLimiter } from '../rateLimiter'
 import { HttpError, json } from '../respond'
-
-/** A counter per key over a fixed period, like the Workers Rate Limiting binding. */
-export interface RateLimiter {
-    limit(options: { key: string }): Promise<{ success: boolean }>
-}
 
 export interface ChatRouteDeps {
     readonly chatUsecase: Pick<ChatUsecase, 'start' | 'reply'>
     /** Keyed by client IP. */
     readonly chatRateLimiter: RateLimiter
+    /** True once the catalog has loaded at least once. */
+    isReady(): boolean
+    /** Silence on an event stream, in ms, before a `: ping`. */
+    readonly heartbeatMs: number
 }
 
 // Wire limits, checked before core runs, so parsing work stays bounded even if
 // a client never trims its history. Content limits are core's (CHAT_POLICY).
-const MAX_BODY_BYTES = 512 * 1024
+export const MAX_BODY_BYTES = 512 * 1024
 const MAX_MESSAGES = 50
 const MAX_SLUG_LENGTH = 200
 
 export async function handleChat(request: Request, deps: ChatRouteDeps): Promise<Response> {
-    // Cloudflare sets CF-Connecting-IP on every request that reaches a Worker.
+    if (!deps.isReady()) throw new HttpError(503, 'not-ready')
+
+    // Cloudflare sets CF-Connecting-IP on every request it forwards.
     const key = request.headers.get('CF-Connecting-IP') ?? 'unknown'
     const { success } = await deps.chatRateLimiter.limit({ key })
     if (!success) throw new HttpError(429, 'too-many-requests')
 
     const input = parseChatInput(await readJson(request, MAX_BODY_BYTES))
-    if (acceptsEventStream(request)) return eventStreamResponse(await deps.chatUsecase.start(input))
-    return json(await deps.chatUsecase.reply(input))
+    if (acceptsEventStream(request)) {
+        return eventStreamResponse((hooks) => deps.chatUsecase.start(input, hooks), { heartbeatMs: deps.heartbeatMs, signal: request.signal })
+    }
+    try {
+        return json(await deps.chatUsecase.reply(input, { signal: request.signal }))
+    } catch (error) {
+        // The client went away: nobody reads the answer, and it is not a model failure.
+        if (request.signal.aborted) return new Response(null, { status: 499 })
+        throw error
+    }
 }
 
 function parseChatInput(body: unknown): ChatInput {

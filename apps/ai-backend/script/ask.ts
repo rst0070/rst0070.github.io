@@ -1,10 +1,10 @@
 // Runs the conversations in a question file against POST /chat, sending each
 // follow-up with the history so far, and prints the answers as Markdown. Used
-// to judge answer quality and compare chat models (set in src/modelCatalog.ts).
+// to judge answer quality and compare chat models (LLM_MODEL).
 //
 //   pnpm ask script/questions.example.json > answers.md
 //
-// AI_BACKEND_URL defaults to `wrangler dev` (http://localhost:8787).
+// AI_BACKEND_URL defaults to a local server (http://localhost:8080).
 //
 // A question file is a JSON array of conversations:
 //   [{ "name": "...", "slug": "optional note slug", "turns": ["question", "follow-up", ...] }]
@@ -21,7 +21,7 @@ interface Conversation {
 async function main(): Promise<void> {
     const file = process.argv[2]
     if (file === undefined) throw new Error('Usage: pnpm ask <questions.json>')
-    const url = new URL('/chat', process.env.AI_BACKEND_URL || 'http://localhost:8787')
+    const url = new URL('/chat', process.env.AI_BACKEND_URL || 'http://localhost:8080')
     const conversations = parseConversations(JSON.parse(readFileSync(file, 'utf-8')))
 
     for (const conversation of conversations) {

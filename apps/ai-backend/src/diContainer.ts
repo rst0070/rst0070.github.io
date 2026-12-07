@@ -1,49 +1,43 @@
-import { WorkersAiEmbeddingAdapter } from './adapter/embedding'
-import { WorkersAiLlmAdapter } from './adapter/llm'
 import { OpenAiCompatibleLlmAdapter } from './adapter/openAiLlm'
 import { ContentCatalog } from './core/port/contentCatalog'
 import { ChatUsecase } from './core/usecase/chat'
-import { ReindexUsecase } from './core/usecase/reindex'
 import { CorsDeps } from './http/cors'
-import { ChatRouteDeps, RateLimiter } from './http/route/chat'
-import { ReindexRouteDeps } from './http/route/reindex'
-import { CHAT_MODEL, EMBEDDING_MODEL } from './modelCatalog'
-import { VectorizeBinding, VectorizeChunkRepository } from './repositories/chunkRepository'
+import { RateLimiter } from './http/rateLimiter'
+import { ChatRouteDeps } from './http/route/chat'
+import { HealthRouteDeps } from './http/route/health'
 
-/** Platform handles and secrets, read from `env` by the Worker entry. */
+/** What `server.ts` hands in: process-wide state and settings read from the environment. */
 export interface Bindings {
-    ai: Ai
-    vectorize: VectorizeBinding
-    chatRateLimiter: RateLimiter
+    /** Loaded and refreshed by `server.ts`; shared by every request. */
     catalog: ContentCatalog
-    reindexSecret: string
+    /** Shared by every request, so the counts survive them. */
+    chatRateLimiter: RateLimiter
     allowedOrigins: string[]
-    /** An OpenAI-compatible server (llama-swap). When set it replaces Workers AI for chat. */
-    llm?: { baseUrl: string, model: string, apiKey: string }
+    llm: { baseUrl: string, model: string, apiKey: string }
+    heartbeatMs: number
 }
 
 /**
- * The only module that names concrete adapters and repositories. Built once
- * per request: an isolate serves many visitors, so nothing here may outlive
- * the request.
+ * The only module that names concrete adapters. Built per request; the
+ * catalog and the rate limiter are the process-wide state it is handed.
  */
-export class DiContainer implements ChatRouteDeps, ReindexRouteDeps, CorsDeps {
+export class DiContainer implements ChatRouteDeps, HealthRouteDeps, CorsDeps {
     readonly chatUsecase: ChatUsecase
     readonly chatRateLimiter: RateLimiter
-    readonly reindexUsecase: ReindexUsecase
-    readonly reindexSecret: string
     readonly allowedOrigins: readonly string[]
+    readonly heartbeatMs: number
+    private readonly catalog: ContentCatalog
 
     constructor(bindings: Bindings) {
-        const embedding = new WorkersAiEmbeddingAdapter(bindings.ai, EMBEDDING_MODEL)
-        const llm = bindings.llm
-            ? new OpenAiCompatibleLlmAdapter(bindings.llm.baseUrl, bindings.llm.model, bindings.llm.apiKey)
-            : new WorkersAiLlmAdapter(bindings.ai, CHAT_MODEL)
-        const chunkRepository = new VectorizeChunkRepository(bindings.vectorize)
-        this.chatUsecase = new ChatUsecase(bindings.catalog, llm, { tools: bindings.llm !== undefined })
+        const llm = new OpenAiCompatibleLlmAdapter(bindings.llm.baseUrl, bindings.llm.model, bindings.llm.apiKey)
+        this.catalog = bindings.catalog
+        this.chatUsecase = new ChatUsecase(bindings.catalog, llm, { tools: true })
         this.chatRateLimiter = bindings.chatRateLimiter
-        this.reindexUsecase = new ReindexUsecase(chunkRepository, embedding)
-        this.reindexSecret = bindings.reindexSecret
         this.allowedOrigins = bindings.allowedOrigins
+        this.heartbeatMs = bindings.heartbeatMs
+    }
+
+    isReady(): boolean {
+        return this.catalog.isReady()
     }
 }

@@ -1,4 +1,3 @@
-/// <reference types="node" />
 import { createServer, Server } from 'node:http'
 import { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'

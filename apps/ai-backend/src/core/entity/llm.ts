@@ -17,11 +17,21 @@ export type LlmMessage =
     | { role: 'assistant', content: string, toolCalls?: ToolCall[] }
     | { role: 'tool', toolCallId: string, content: string }
 
+/**
+ * What core needs of an `AbortSignal`, which core cannot name (ECMAScript
+ * only, rule 2). A platform AbortSignal satisfies it.
+ */
+export interface CancelSignal {
+    readonly aborted: boolean
+}
+
 export interface CompletionParams {
     messages: LlmMessage[]
     maxTokens: number
     temperature: number
     tools?: ToolSpec[]
+    /** Aborting cancels the call, even while the model is still loading. */
+    signal?: CancelSignal
 }
 
 export type CompletionResult =
