@@ -3,42 +3,66 @@ import { ModelError } from '../core/error/model'
 import { LlmPort } from '../core/port/llm'
 import { sseData } from './sse'
 
-/** Chat Completions over an OpenAI-compatible server (llama-swap). Streams; decides tool calls vs text from the first deltas. */
+/**
+ * Chat Completions over an OpenAI-compatible server (llama-swap). When tools
+ * are offered, the whole stream is read first: any tool call resolves
+ * `tool-calls` and drops preamble text, otherwise the buffered text is replayed
+ * (a direct answer arrives in one burst). Without tools the text streams live.
+ * Every exit path cancels the response body.
+ */
 export class OpenAiCompatibleLlmAdapter implements LlmPort {
+    private readonly baseUrl: string
+
     constructor(
-        private readonly baseUrl: string,
+        baseUrl: string,
         private readonly model: string,
         private readonly apiKey: string,
-    ) {}
+    ) {
+        this.baseUrl = baseUrl.replace(/\/+$/, '')
+    }
 
     async stream(params: CompletionParams): Promise<CompletionResult> {
         const body = await this.request(params)
-        const events = sseData(body)[Symbol.asyncIterator]()
+        const events = sseData(body)
+        const close = async () => {
+            await events.return(undefined).catch(() => {})
+            await body.cancel().catch(() => {})
+        }
+        const deltas = readDeltas(events)
+        const offeredTools = (params.tools?.length ?? 0) > 0
         const pending = new Map<number, { id: string, name: string, args: string }>()
+        let text = ''
+        let handedOver = false
         try {
             for (;;) {
-                const { done, value } = await events.next()
-                if (done || value === '[DONE]') break
-                const delta = parseDelta(value)
-                for (const tc of delta.toolCalls) {
+                const next = await deltas.next()
+                if (next.done) break
+                for (const tc of next.value.toolCalls) {
                     const call = pending.get(tc.index) ?? { id: '', name: '', args: '' }
                     call.id = tc.id ?? call.id
                     call.name += tc.name ?? ''
                     call.args += tc.args ?? ''
                     pending.set(tc.index, call)
                 }
-                if (delta.text !== '' && pending.size === 0) {
-                    return { kind: 'text', deltas: rest(delta.text, events) }
+                text += next.value.text
+                if (!offeredTools && text !== '') {
+                    handedOver = true
+                    return { kind: 'text', deltas: live(text, deltas, close) }
                 }
             }
         } catch (error) {
-            throw error instanceof ModelError ? error : new ModelError('unknown', String(error), { cause: error })
+            throw toError(error)
+        } finally {
+            if (!handedOver) await close()
         }
-        if (pending.size === 0) throw new ModelError('unknown', `Empty completion from ${this.model}`)
-        const calls: ToolCall[] = [...pending.entries()]
-            .sort(([a], [b]) => a - b)
-            .map(([index, c]) => ({ id: c.id || `call_${index}`, name: c.name, arguments: parseArguments(c.args) }))
-        return { kind: 'tool-calls', calls }
+        if (pending.size > 0) {
+            const calls: ToolCall[] = [...pending.entries()]
+                .sort(([a], [b]) => a - b)
+                .map(([index, c]) => ({ id: c.id || `call_${index}`, name: c.name, arguments: parseArguments(c.args) }))
+            return { kind: 'tool-calls', calls }
+        }
+        if (text === '') throw new ModelError('unknown', `Empty completion from ${this.model}`)
+        return { kind: 'text', deltas: (async function* () { yield text })() }
     }
 
     private async request(params: CompletionParams): Promise<ReadableStream<Uint8Array>> {
@@ -73,38 +97,73 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
     }
 }
 
-async function* rest(first: string, events: AsyncIterator<string>): AsyncGenerator<string> {
-    try {
-        yield first
-        for (;;) {
-            const { done, value } = await events.next()
-            if (done || value === '[DONE]') break
-            const { text } = parseDelta(value)
-            if (text !== '') yield text
+function toError(error: unknown): ModelError {
+    return error instanceof ModelError ? error : new ModelError('unknown', String(error), { cause: error })
+}
+
+/** Deltas of one stream; ends early (no `[DONE]` or finish reason) raise instead of looking finished. */
+async function* readDeltas(events: AsyncGenerator<string>): AsyncGenerator<Delta> {
+    let finished = false
+    for (;;) {
+        const { done, value } = await events.next()
+        if (done) break
+        if (value === '[DONE]') {
+            finished = true
+            break
         }
-    } catch (error) {
-        throw error instanceof ModelError ? error : new ModelError('unknown', String(error), { cause: error })
-    } finally {
-        await events.return?.()
+        const delta = parseDelta(value)
+        finished ||= delta.finished
+        yield delta
+    }
+    if (!finished) throw new ModelError('unknown', 'Stream ended early')
+}
+
+/** `return()` cancels the response even if the iterable was never read. */
+function live(first: string, deltas: AsyncGenerator<Delta>, close: () => Promise<void>): AsyncIterable<string> {
+    const gen = (async function* () {
+        try {
+            yield first
+            for (;;) {
+                const next = await deltas.next()
+                if (next.done) break
+                if (next.value.text !== '') yield next.value.text
+            }
+        } catch (error) {
+            throw toError(error)
+        } finally {
+            await close()
+        }
+    })()
+    return {
+        [Symbol.asyncIterator]: () => ({
+            next: () => gen.next(),
+            return: async () => {
+                await close()
+                return gen.return(undefined)
+            },
+        }),
     }
 }
 
 interface Delta {
     text: string
+    finished: boolean
     toolCalls: { index: number, id?: string, name?: string, args?: string }[]
 }
 
 /** Reasoning (`reasoning_content`) is not part of the answer and is dropped. */
 function parseDelta(data: string): Delta {
-    let event: { choices?: { delta?: { content?: unknown, tool_calls?: unknown } }[] }
+    let event: { choices?: { finish_reason?: unknown, delta?: { content?: unknown, tool_calls?: unknown } }[] }
     try {
         event = JSON.parse(data)
     } catch {
         throw new ModelError('unknown', `Unexpected stream event: ${data.slice(0, 200)}`)
     }
-    const delta = event?.choices?.[0]?.delta
+    const choice = event?.choices?.[0]
+    const delta = choice?.delta
     const calls = Array.isArray(delta?.tool_calls) ? delta.tool_calls as { index?: unknown, id?: string, function?: { name?: string, arguments?: string } }[] : []
     return {
+        finished: typeof choice?.finish_reason === 'string',
         text: typeof delta?.content === 'string' ? delta.content : '',
         toolCalls: calls.map((c, i) => ({
             index: typeof c.index === 'number' ? c.index : i,
@@ -115,7 +174,7 @@ function parseDelta(data: string): Delta {
     }
 }
 
-/** Malformed JSON stays a string, so the usecase's argument check turns it into a tool error. */
+/** Malformed JSON stays a string (sent back as a JSON string literal), so the usecase's argument check turns it into a tool error. */
 function parseArguments(raw: string): unknown {
     if (raw.trim() === '') return {}
     try {
@@ -134,7 +193,7 @@ function toOpenAiMessage(message: LlmMessage): Record<string, unknown> {
             tool_calls: message.toolCalls.map((c) => ({
                 id: c.id,
                 type: 'function',
-                function: { name: c.name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments) },
+                function: { name: c.name, arguments: JSON.stringify(c.arguments) },
             })),
         }
     }
