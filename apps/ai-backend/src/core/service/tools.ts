@@ -5,7 +5,7 @@ import { ContentCatalog } from '../port/contentCatalog'
 import { ChatPolicy } from '../config'
 import { estimateTokens } from './tokens'
 import { CitationLog } from './citationLog'
-import { formatSections } from './prompt'
+import { cutNote, formatSections } from './prompt'
 
 export const TOOLS: ToolSpec[] = [
     {
@@ -57,8 +57,7 @@ export function runTool(call: ToolCall, catalog: ContentCatalog, log: CitationLo
     }
     const { shown, cut } = fitSections(sections, policy.maxToolResultTokens)
     log.add(shown)
-    const note = cut.length === 0 ? '' : `\n\n(Cut to fit. Not shown, read by heading: ${cut.join(' | ')})`
-    return formatSections(shown, (slug) => log.number(slug)) + note
+    return formatSections(shown, (slug) => log.number(slug)) + cutNote(cut)
 }
 
 /** The leading sections that fit `maxTokens` (the first always), and `slug > heading` of the rest. */

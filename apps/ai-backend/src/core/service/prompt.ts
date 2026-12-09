@@ -8,6 +8,11 @@ export function formatSections(sections: Section[], numberOf: (slug: string) => 
         .join('\n\n---\n\n')
 }
 
+/** Tells the model which sections were left out (`slug > heading`), so it can `read` them by heading. */
+export function cutNote(cut: string[]): string {
+    return cut.length === 0 ? '' : `\n\n(Cut to fit. Not shown, read by heading: ${cut.join(' | ')})`
+}
+
 /**
  * The turn's only system message: document list and the sections in context.
  * In page scope `documents` holds just the page and `sections` is the page
@@ -36,12 +41,9 @@ export function buildSystemPrompt(
     }
     const list = documents.map((doc) =>
         `- ${doc.slug}: ${doc.title}${doc.date === undefined ? '' : ` (${doc.date})`} [${doc.headings.join(' | ')}]`)
-    const notShown = options.notShown === undefined || options.notShown.length === 0
-        ? ''
-        : `\n\n(Cut to fit. Not shown, read by heading: ${options.notShown.join(' | ')})`
     return [
         ...rules, '', 'Documents:', ...list, '',
         pageScope ? 'The page:' : 'Sections found for the question:', '',
-        formatSections(sections, numberOf) + notShown,
+        formatSections(sections, numberOf) + cutNote(options.notShown ?? []),
     ].join('\n')
 }
