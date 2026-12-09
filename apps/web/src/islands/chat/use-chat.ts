@@ -9,9 +9,19 @@ export type Turn =
         content: string;
         citations: Citation[];
         status: 'streaming' | 'done' | 'stopped' | 'error';
+        /** A tool is running since the last delta (shown as "Searching the site…"). */
+        searching?: boolean;
         /** ChatRequestError code when status is `error`. */
         errorCode?: string;
     };
+
+export type AssistantTurn = Extract<Turn, { role: 'assistant' }>;
+
+/** A text piece arrived: it is appended, and any running tool has finished. */
+export const applyDelta = (last: AssistantTurn, text: string): Partial<AssistantTurn> => ({ content: last.content + text, searching: false });
+
+/** A tool started: the status line shows until the next delta. */
+export const applyStatus = (): Partial<AssistantTurn> => ({ searching: true });
 
 // The Worker keeps only the last few messages and accepts at most 50; sending
 // a bounded tail keeps long chats valid without duplicating its window policy.
@@ -29,7 +39,7 @@ export function useChat(apiUrl: string, slug: string | undefined): Chat {
 
     useEffect(() => () => controller.current?.abort(), []);
 
-    const updateLast = useCallback((update: (turn: Extract<Turn, { role: 'assistant' }>) => Partial<Turn>) => {
+    const updateLast = useCallback((update: (turn: AssistantTurn) => Partial<AssistantTurn>) => {
         setTurns((previous) => {
             const last = previous.at(-1);
             if (last === undefined || last.role !== 'assistant') return previous;
@@ -52,9 +62,10 @@ export function useChat(apiUrl: string, slug: string | undefined): Chat {
                 slug,
                 signal: current.signal,
                 onCitations: (citations) => updateLast(() => ({ citations })),
-                onDelta: (text) => updateLast((last) => ({ content: last.content + text })),
+                onDelta: (text) => updateLast((last) => applyDelta(last, text)),
+                onStatus: () => updateLast(applyStatus),
             });
-            updateLast(() => ({ status: 'done' }));
+            updateLast(() => ({ status: 'done', searching: false }));
         } catch (error) {
             if (current.signal.aborted) {
                 updateLast(() => ({ status: 'stopped' }));

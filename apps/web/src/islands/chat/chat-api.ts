@@ -33,6 +33,8 @@ export interface StreamChatOptions {
     signal: AbortSignal;
     onCitations: (citations: Citation[]) => void;
     onDelta: (text: string) => void;
+    /** A tool is running; more text may follow. Arrives in stream order with the deltas. */
+    onStatus: () => void;
 }
 
 /**
@@ -62,6 +64,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
         for await (const { event, data } of readServerSentEvents(response.body)) {
             if (event === 'citations') options.onCitations((JSON.parse(data) as { citations: Citation[] }).citations);
             else if (event === 'delta') options.onDelta((JSON.parse(data) as { text: string }).text);
+            else if (event === 'status') options.onStatus();
             else if (event === 'done') return;
             else if (event === 'error') throw new ChatRequestError((JSON.parse(data) as { error: string }).error);
         }

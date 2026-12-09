@@ -153,15 +153,13 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     );
 }
 
-function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
+export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
     if (turn.role === 'user') {
         return <div className="chat-turn chat-turn-user">{turn.content}</div>;
     }
 
-    const waiting = turn.status === 'streaming' && turn.content === '';
     return (
         <div className="chat-turn chat-turn-assistant">
-            {waiting && <p className="chat-status">Searching the site…</p>}
             {turn.content !== '' && (
                 <div className="chat-markdown">
                     <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
@@ -169,6 +167,7 @@ function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: b
                     </ReactMarkdown>
                 </div>
             )}
+            {turn.status === 'streaming' && (turn.content === '' || turn.searching === true) && <p className="chat-status">Searching the site…</p>}
             {turn.status === 'stopped' && <p className="chat-status">Stopped.</p>}
             {turn.status === 'error' && (
                 <p className="chat-status chat-error" role="alert">
