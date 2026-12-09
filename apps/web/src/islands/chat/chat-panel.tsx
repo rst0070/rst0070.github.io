@@ -153,7 +153,7 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     );
 }
 
-function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
+export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
     if (turn.role === 'user') {
         return <div className="chat-turn chat-turn-user">{turn.content}</div>;
     }
