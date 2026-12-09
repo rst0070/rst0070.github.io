@@ -23,9 +23,9 @@ Anything else is 404 (`/admin/reindex*` is gone), a wrong method 405.
 - On a note page, the client sends that note's `slug` every turn. The pre-search is limited to it; the model's own `search` covers the whole site.
 - `/chat` before the catalog has loaded is 503 `not-ready`.
 - **Streaming.** With `Accept: text/event-stream`, `/chat` answers with server-sent events:
-  - `status` `{ tool: 'search' | 'read' }`, once per tool call, always before `citations`
-  - `citations` `{ citations }`, once, before any text
-  - `delta` `{ text }`, repeated
+  - `status` `{ tool: 'search' | 'read' }`, once per tool call, at any point in the reply
+  - `citations` `{ citations }`, the full list, before the first `delta` and again before the next one whenever a tool call grew it
+  - `delta` `{ text }`, repeated, across every round
   - `done` `{}`; or `error` `{ error: code }` if generation fails after the stream has started
   - a `: ping` comment whenever nothing has been written for `HEARTBEAT_SECONDS` (15), so a cold model load or several tool rounds do not trip an idle timeout
   The response is committed by its first write (ping, status or citations). A turn refused before that (bad request, `ChatError`, a model refusing the call) is an ordinary JSON error. A client that disconnects aborts the model call.
@@ -120,8 +120,8 @@ Enforcement:
 2. **Take the context window** with `contextWindow`: the last 6 messages, starting at a user message.
 3. **Pre-search** the catalog with `retrievalQuery` (the window's user messages, newest first), limited to `slug` when given.
 4. **Build the system prompt** with `buildSystemPrompt`: the rules, the document list (slug, title, date, headings), the pre-search sections, and the current page when `slug` is set.
-5. **Tool loop.** Call the model with `search` and `read`. A tool-calls result is run (`onTool` fires once per call, which becomes a `status` event) and the call repeats, at most `maxToolRounds` (3) rounds. The next call carries no tools. A tool error (bad arguments, unknown slug or heading) goes back to the model as the result text.
-6. **Answer.** Text is streamed only from a call that made no tool calls. `start` resolves with the citations (documents whose sections the model was shown, first-seen order) and the text as an async iterable, so every refusal happens before any text.
+5. **Tool loop.** Call the model with `search` and `read`. Its text streams live; when the round ends, any tool calls run (`onTool` fires once per call, which becomes a `status` event) and the call repeats, at most `maxToolRounds` (3) rounds, a round with text and calls included. The assistant message sent back carries the round's text. The next call carries no tools. Text a round writes after its first tool call is dropped. A tool error (bad arguments, unknown slug or heading) goes back to the model as the result text.
+6. **Answer.** `deltas` is the text of every round, in order, with `\n\n` between two rounds that wrote text. `start` resolves once the model has accepted the first call, so that refusal happens before any text; the rest of the turn (tools, later rounds) runs as `deltas` is read, and a later failure is an `error` event. `citations` (documents whose sections the model was shown, first-seen order, append-only) is the list so far; the event stream reads it before each delta.
 7. **Reply.** `/chat` streams the text as events, or `ChatUsecase.reply` collects it into one message.
 
 `TurnOptions.signal` is passed to every `LlmPort.stream` call, so a disconnect cancels a model call in flight, a cold model load included.

@@ -16,16 +16,20 @@ export interface TurnHooks {
  * A chat reply as server-sent events, in this order:
  *
  *     event: status      data: { "tool": "search" | "read" }   once per tool call
- *     event: citations   data: { "citations": Citation[] }
+ *     event: citations   data: { "citations": Citation[] }     the full list, before a delta
+ *                                                               when it is new since the last one
  *     event: delta       data: { "text": string }              repeated
  *     event: done        data: {}
+ *
+ * `status`, `citations` and `delta` interleave as the turn runs: a tool call
+ * mid-reply adds a `status`, and a `citations` event if it grew the list.
  *
  * and a `: ping` comment whenever nothing has been written for `heartbeatMs`.
  * If generation fails after the response has started, `event: error` with
  * `{ "error": code }` takes the place of `done`.
  *
- * The response is committed with its first write: a ping, a status or the
- * citations. A turn refused before that (a bad request, a model refusing the
+ * The response is committed with its first write: a ping, a status, the
+ * citations or a delta. A turn refused before that (a bad request, a model refusing the
  * call) is still an ordinary JSON error. A client that disconnects, or
  * cancels the body, aborts `signal` and stops generation.
  */
@@ -111,7 +115,7 @@ export function eventStreamResponse(
             }
             return
         }
-        write(encodeEvent('citations', { citations: reply.citations }))
+        let reported = -1 // the citation list only grows, so its length says whether it is new
         try {
             deltas = reply.deltas[Symbol.asyncIterator]()
             for (;;) {
@@ -121,6 +125,11 @@ export function eventStreamResponse(
                 }
                 const next = await deltas.next()
                 if (next.done) break
+                const citations = reply.citations
+                if (citations.length !== reported) {
+                    reported = citations.length
+                    write(encodeEvent('citations', { citations }))
+                }
                 write(encodeEvent('delta', { text: next.value }))
             }
             write(encodeEvent('done', {}))

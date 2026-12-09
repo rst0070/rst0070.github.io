@@ -27,13 +27,15 @@ describe('agentic ChatUsecase', () => {
         expect(reply.message.content).toBe('still answered')
     })
 
-    it('blog_ai_backend_onprem__ac_6_citations_are_per_document_first_seen_and_precede_text', async () => {
+    it('blog_ai_backend_onprem__ac_6_citations_are_per_document_first_seen_and_grow_as_the_turn_is_read', async () => {
         const llm = new ScriptedLlm((i) => i === 0 ? call('c0', 'read', { slug: 'b' }) : text('answer'))
 
         const stream = await new ChatUsecase(new FakeCatalog(['a']), llm).start(ask)
 
-        expect(stream.citations.map((c) => c.slug)).toEqual(['a', 'b'])
+        expect(stream.citations.map((c) => c.slug)).toEqual(['a'])
         expect(llm.consumed).toBe(false)
+        for await (const delta of stream.deltas) void delta // the tool call runs while the turn is read
+        expect(stream.citations.map((c) => c.slug)).toEqual(['a', 'b'])
     })
 
     it('blog_ai_backend_onprem__ac_7_slug_scopes_the_pre_search_and_names_the_page', async () => {

@@ -28,7 +28,7 @@ export class ChatUsecase {
         } = { tools: true },
     ) {}
 
-    /** Everything that can refuse the turn rejects here, before any text; citations are final by then. */
+    /** Everything that can refuse the first call rejects here, before any text. The rest of the turn runs as `deltas` is read. */
     async start(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReplyStream> {
         assertChattable(input.messages, CHAT_POLICY)
         const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)
@@ -41,14 +41,38 @@ export class ChatUsecase {
             ...window,
         ]
 
-        for (let round = 0; ; round++) {
-            const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
-            const result = await this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
-            if (result.kind === 'text') return { citations: citations.list(), deltas: result.deltas }
-            if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
+        const first = await this.callModel(messages, 0, turn)
+        return { get citations() { return citations.list() }, deltas: this.rounds(messages, citations, first, turn) }
+    }
 
-            messages.push({ role: 'assistant', content: '', toolCalls: result.calls })
-            for (const [i, call] of result.calls.entries()) {
+    private callModel(messages: LlmMessage[], round: number, turn: TurnOptions) {
+        const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
+        return this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
+            .then((result) => ({ result, withTools }))
+    }
+
+    /** The text of every round, with `\n\n` between rounds that wrote text; a round's tool calls run after its text. */
+    private async *rounds(messages: LlmMessage[], citations: CitationLog, first: Awaited<ReturnType<ChatUsecase['callModel']>>, turn: TurnOptions): AsyncGenerator<string> {
+        let wrote = false
+        for (let round = 0; ; round++) {
+            const { result, withTools } = round === 0 ? first : await this.callModel(messages, round, turn)
+            let roundText = ''
+            for await (const piece of result.text) {
+                if (piece === '') continue
+                if (roundText === '' && wrote) yield '\n\n'
+                roundText += piece
+                wrote = true
+                yield piece
+            }
+            const calls = await result.toolCalls()
+            if (calls.length === 0) return
+            if (!withTools) {
+                if (roundText !== '') return // the answer wins over a tool call nobody offered
+                throw new ModelError('unknown', 'The model called a tool when none were offered')
+            }
+
+            messages.push({ role: 'assistant', content: roundText, toolCalls: calls })
+            for (const [i, call] of calls.entries()) {
                 let content = 'Error: too many tool calls this round'
                 if (i < CHAT_POLICY.maxToolCallsPerRound) {
                     if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
@@ -61,10 +85,10 @@ export class ChatUsecase {
 
     /** The whole reply at once: `start`, with the text collected. */
     async reply(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReply> {
-        const { citations, deltas } = await this.start(input, turn)
+        const stream = await this.start(input, turn)
         let content = ''
-        for await (const delta of deltas) content += delta
-        return { message: { role: 'assistant', content: content.trim() }, citations }
+        for await (const delta of stream.deltas) content += delta
+        return { message: { role: 'assistant', content: content.trim() }, citations: stream.citations }
     }
 }
 

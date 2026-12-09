@@ -36,6 +36,13 @@ export interface CompletionParams {
     signal?: CancelSignal
 }
 
-export type CompletionResult =
-    | { kind: 'tool-calls', calls: ToolCall[] }
-    | { kind: 'text', deltas: AsyncIterable<string> }
+/**
+ * One round of the model's output: the answer text as it streams (possibly
+ * empty), then the tool calls it ended with (possibly none).
+ */
+export interface CompletionResult {
+    /** Reasoning is never part of it, and neither is anything after the first tool call piece. */
+    text: AsyncIterable<string>
+    /** Once the text has ended: the round's tool calls, empty when there are none. Raises on a broken stream, or a round with neither text nor calls. */
+    toolCalls(): Promise<ToolCall[]>
+}
