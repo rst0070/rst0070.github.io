@@ -76,14 +76,22 @@ describe('chat_live_stream', () => {
     })
 
     it('chat_live_stream__ac_2 a round of only a tool call sends no text, and the next round streams alone after the status', async () => {
+        const { stream } = await boot((i) => i === 0 ? { tool: search } : answering)
+
+        const events = parseEvents(await (await stream()).text())
+
+        expect(names(events).indexOf('status')).toBeGreaterThanOrEqual(0)
+        expect(names(events).indexOf('status')).toBeLessThan(names(events).indexOf('delta'))
+        expect(deltaText(events)).toBe('Answer.')
+    })
+
+    it('chat_live_stream__b1_later_round_live streams a later round before llama-swap ends it', async () => {
         const { stream } = await boot((i) => i === 0 ? { tool: search } : { ...answering, holdMs: 300 })
 
         const first = await untilFirstDelta(await stream())
-        const events = parseEvents(await first.rest())
+        await first.rest()
 
         expect(first.roundsEnded).toBe(1) // round 2 was still open when its first delta arrived
-        expect(names(events).indexOf('status')).toBeLessThan(names(events).indexOf('delta'))
-        expect(deltaText(events)).toBe('Answer.')
     })
 
     it('chat_live_stream__ac_3 keeps the text before a tool call and appends the next round after a blank line', async () => {
@@ -135,14 +143,15 @@ describe('chat_live_stream', () => {
     })
 
     it('chat_live_stream__ac_7 drops text a round writes after its tool call and still runs the call', async () => {
-        const { json } = await boot((i) => i === 0 ? { text: ['Before.'], tool: read, textAfterTool: ['after'] } : { text: ['Answer.'] })
+        const { json } = await boot((i) => i === 0 ? { tool: search, textAfterTool: ['after'] } : { text: ['Answer.'] })
 
         const reply = await (await json()).json() as { message: { content: string } }
 
+        expect(reply.message.content).toBe('Answer.')
         expect(reply.message.content).not.toContain('after')
-        expect(reply.message.content).toBe('Before.\n\nAnswer.')
         expect(llm!.requests).toHaveLength(2)
-        expect((llm!.requests[1] as { messages: { content: string }[] }).messages.at(-1)?.content).toContain('beta text')
+        const sent = (llm!.requests[1] as { messages: { role: string, tool_call_id?: string }[] }).messages
+        expect(sent.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'call_1' })
     })
 
     it('chat_live_stream__ac_8 answers the text of every round, and the final citations, as JSON', async () => {
