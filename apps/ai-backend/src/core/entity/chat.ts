@@ -25,10 +25,12 @@ export interface ChatReply {
 }
 
 /**
- * A reply being generated. Citations are known once retrieval is done, before
- * any text; `deltas` yields the assistant message's text piece by piece.
+ * A reply being generated. `deltas` yields the assistant message's text, every
+ * round's, piece by piece; tool calls run while it is read. `citations` is the
+ * list so far: the sources known before any text, then growing (append-only)
+ * as tools run, so read it again before each delta.
  */
 export interface ChatReplyStream {
-    citations: Citation[]
+    readonly citations: Citation[]
     deltas: AsyncIterable<string>
 }

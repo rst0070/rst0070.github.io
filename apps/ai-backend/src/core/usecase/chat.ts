@@ -28,7 +28,7 @@ export class ChatUsecase {
         } = { tools: true },
     ) {}
 
-    /** Everything that can refuse the turn rejects here, before any text; citations are final by then. */
+    /** Everything that can refuse the first call rejects here, before any text. The rest of the turn runs as `deltas` is read. */
     async start(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReplyStream> {
         assertChattable(input.messages, CHAT_POLICY)
         const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)
@@ -41,30 +41,49 @@ export class ChatUsecase {
             ...window,
         ]
 
-        for (let round = 0; ; round++) {
+        const callModel = (round: number) => {
             const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
-            const result = await this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
-            if (result.kind === 'text') return { citations: citations.list(), deltas: result.deltas }
-            if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
-
-            messages.push({ role: 'assistant', content: '', toolCalls: result.calls })
-            for (const [i, call] of result.calls.entries()) {
-                let content = 'Error: too many tool calls this round'
-                if (i < CHAT_POLICY.maxToolCallsPerRound) {
-                    if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
-                    content = runTool(call, this.catalog, citations, CHAT_POLICY)
-                }
-                messages.push({ role: 'tool', toolCallId: call.id, content })
-            }
+            return this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
+                .then((result) => ({ result, withTools }))
         }
+        const first = await callModel(0)
+        const catalog = this.catalog
+        const deltas = (async function* () {
+            let wrote = false
+            for (let round = 0; ; round++) {
+                const { result, withTools } = round === 0 ? first : await callModel(round)
+                let roundText = ''
+                for await (const piece of result.text) {
+                    if (piece === '') continue
+                    if (roundText === '' && wrote) yield '\n\n'
+                    roundText += piece
+                    wrote = true
+                    yield piece
+                }
+                const calls = await result.toolCalls()
+                if (calls.length === 0) return
+                if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
+
+                messages.push({ role: 'assistant', content: roundText, toolCalls: calls })
+                for (const [i, call] of calls.entries()) {
+                    let content = 'Error: too many tool calls this round'
+                    if (i < CHAT_POLICY.maxToolCallsPerRound) {
+                        if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
+                        content = runTool(call, catalog, citations, CHAT_POLICY)
+                    }
+                    messages.push({ role: 'tool', toolCallId: call.id, content })
+                }
+            }
+        })()
+        return { get citations() { return citations.list() }, deltas }
     }
 
     /** The whole reply at once: `start`, with the text collected. */
     async reply(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReply> {
-        const { citations, deltas } = await this.start(input, turn)
+        const stream = await this.start(input, turn)
         let content = ''
-        for await (const delta of deltas) content += delta
-        return { message: { role: 'assistant', content: content.trim() }, citations }
+        for await (const delta of stream.deltas) content += delta
+        return { message: { role: 'assistant', content: content.trim() }, citations: stream.citations }
     }
 }
 

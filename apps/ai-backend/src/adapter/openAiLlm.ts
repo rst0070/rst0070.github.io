@@ -4,9 +4,10 @@ import { LlmPort } from '../core/port/llm'
 import { sseData } from './sse'
 
 /**
- * Chat Completions over llama-swap. With tools offered the stream is read to the
- * end: a tool call wins and drops preamble text, else the text is replayed in
- * one burst. Without tools text streams live. Every exit cancels the body.
+ * Chat Completions over llama-swap. Answer text streams live in every round, tools
+ * offered or not; tool calls are assembled as their pieces arrive and handed over
+ * when the round ends. Text after the first tool call piece is dropped. Every
+ * exit cancels the body.
  */
 export class OpenAiCompatibleLlmAdapter implements LlmPort {
     private readonly baseUrl: string
@@ -28,38 +29,53 @@ export class OpenAiCompatibleLlmAdapter implements LlmPort {
         }
         const deltas = readDeltas(events)
         const pending = new Map<number, { id: string, name: string, args: string }>()
-        let text = ''
-        let handedOver = false // `live` owns the cleanup once it has the stream
-        try {
-            for (;;) {
-                const next = await deltas.next()
-                if (next.done) break
-                for (const tc of next.value.toolCalls) {
-                    const call = pending.get(tc.index) ?? { id: '', name: '', args: '' }
-                    call.id = tc.id ?? call.id
-                    call.name += tc.name ?? ''
-                    call.args += tc.args ?? ''
-                    pending.set(tc.index, call)
+        let sawText = false
+        let failure: unknown
+        const round = (async function* () {
+            try {
+                for (;;) {
+                    const next = await deltas.next()
+                    if (next.done) break
+                    if (pending.size === 0 && next.value.text !== '') {
+                        sawText = true
+                        yield next.value.text
+                    }
+                    for (const tc of next.value.toolCalls) {
+                        const call = pending.get(tc.index) ?? { id: '', name: '', args: '' }
+                        call.id = tc.id ?? call.id
+                        call.name += tc.name ?? ''
+                        call.args += tc.args ?? ''
+                        pending.set(tc.index, call)
+                    }
                 }
-                text += next.value.text
-                if (!params.tools?.length && text !== '') {
-                    handedOver = true
-                    return { kind: 'text', deltas: live(text, deltas, close) }
-                }
+            } catch (error) {
+                failure = toError(error)
+                throw failure
+            } finally {
+                await close()
             }
-        } catch (error) {
-            throw toError(error)
-        } finally {
-            if (!handedOver) await close()
+        })()
+        const model = this.model
+        return {
+            // `return()` cancels the response even if the iterable was never read.
+            text: {
+                [Symbol.asyncIterator]: () => ({
+                    next: () => round.next(),
+                    return: async () => { await close(); return round.return(undefined) },
+                }),
+            },
+            async toolCalls() {
+                for await (const piece of { [Symbol.asyncIterator]: () => round }) void piece // read the round to its end
+                if (failure !== undefined) throw failure
+                if (pending.size === 0) {
+                    if (!sawText) throw new ModelError('unknown', `Empty completion from ${model}`)
+                    return []
+                }
+                return [...pending.entries()]
+                    .sort(([x], [y]) => x - y)
+                    .map(([index, c]): ToolCall => ({ id: c.id || `call_${index}`, name: c.name, arguments: parseArguments(c.args) }))
+            },
         }
-        if (pending.size > 0) {
-            const calls: ToolCall[] = [...pending.entries()]
-                .sort(([a], [b]) => a - b)
-                .map(([index, c]) => ({ id: c.id || `call_${index}`, name: c.name, arguments: parseArguments(c.args) }))
-            return { kind: 'tool-calls', calls }
-        }
-        if (text === '') throw new ModelError('unknown', `Empty completion from ${this.model}`)
-        return { kind: 'text', deltas: (async function* () { yield text })() }
     }
 
     private async request(params: CompletionParams): Promise<ReadableStream<Uint8Array>> {
@@ -110,30 +126,6 @@ async function* readDeltas(events: AsyncGenerator<string>): AsyncGenerator<Delta
         yield delta
     }
     if (!finished) throw new ModelError('unknown', 'Stream ended early')
-}
-
-/** `return()` cancels the response even if the iterable was never read. */
-function live(first: string, deltas: AsyncGenerator<Delta>, close: () => Promise<void>): AsyncIterable<string> {
-    const gen = (async function* () {
-        try {
-            yield first
-            for (;;) {
-                const next = await deltas.next()
-                if (next.done) break
-                if (next.value.text !== '') yield next.value.text
-            }
-        } catch (error) {
-            throw toError(error)
-        } finally {
-            await close()
-        }
-    })()
-    return {
-        [Symbol.asyncIterator]: () => ({
-            next: () => gen.next(),
-            return: async () => { await close(); return gen.return(undefined) },
-        }),
-    }
 }
 
 interface Delta {
