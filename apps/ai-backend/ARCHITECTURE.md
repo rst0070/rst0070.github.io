@@ -36,7 +36,7 @@ Anything else is 404 (`/admin/reindex*` is gone), a wrong method 405.
 - **Client disconnect.** The request's `signal` aborts when the client goes away, which cancels the model call. On the JSON path nothing is answered or logged as a model failure (the 499 is never read).
 - Errors are `{ error: code }` with these statuses:
   - Request shape: 400.
-  - `ChatError`: 400, except `no-source`, which is 404 (never produced now).
+  - `ChatError`: 400, except `no-source`, which is 404 (page scope with a page the catalog does not hold).
   - `ModelError`: `rate-limited` is 429 (llama-swap 429), `unknown` is 502 (unreachable, 5xx, a bad stream). `quota-exhausted` is never produced.
   - Not ready: 503 `not-ready`. Rate limit: 429. Unknown path: 404. Wrong method: 405. Anything else: 500.
 
@@ -85,7 +85,7 @@ src/
     port/                  LlmPort, ContentCatalog
     error/                 ChatError, ModelError, CatalogError
     usecase/               ChatUsecase (+ assertChattable, contextWindow, retrievalQuery)
-    service/               prompt, tools, citationLog, tokens (estimateTokens)
+    service/               prompt, tools, citationLog, citationMarkers, tokens (estimateTokens)
     config.ts              CHAT_POLICY, LLM_PRESETS
   adapter/                 OpenAiCompatibleLlmAdapter, SiteContentCatalog, sse
   http/                    router, cors, request, respond, rateLimiter, eventStream, nodeAdapter, route/{chat,health}
