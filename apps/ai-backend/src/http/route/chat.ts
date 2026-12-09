@@ -1,4 +1,4 @@
-import { ChatInput, Message } from '../../core/entity/chat'
+import { ChatInput, Message, isChatScope } from '../../core/entity/chat'
 import { ChatUsecase } from '../../core/usecase/chat'
 import { acceptsEventStream, eventStreamResponse } from '../eventStream'
 import { badRequest, isRecord, readJson } from '../request'
@@ -51,7 +51,7 @@ function parseChatInput(body: unknown): ChatInput {
     if (!messages.every(isMessage)) {
         throw badRequest('Each message must be { role: "user" | "assistant", content: string }')
     }
-    if (scope !== 'page' && scope !== 'site') throw badRequest('`scope` must be "page" or "site"')
+    if (!isChatScope(scope)) throw badRequest('`scope` must be "page" or "site"')
 
     // The old `slug` field is not read: a stale client gets site scope.
     if (page === undefined) {

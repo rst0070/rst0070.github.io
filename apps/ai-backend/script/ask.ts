@@ -10,12 +10,12 @@
 //   [{ "name": "...", "page": "optional page slug", "scope": "page or site, default site", "turns": ["question", "follow-up", ...] }]
 
 import { readFileSync } from 'node:fs'
-import { ChatReply, Message } from '../src/core/entity/chat'
+import { ChatReply, ChatScope, Message, isChatScope } from '../src/core/entity/chat'
 
 interface Conversation {
     name: string
     page?: string
-    scope?: 'page' | 'site'
+    scope?: ChatScope
     turns: string[]
 }
 
@@ -57,7 +57,7 @@ function parseConversations(value: unknown): Conversation[] {
     const valid = Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null
         && typeof item.name === 'string'
         && (item.page === undefined || typeof item.page === 'string')
-        && (item.scope === undefined || item.scope === 'page' || item.scope === 'site')
+        && (item.scope === undefined || isChatScope(item.scope))
         && Array.isArray(item.turns) && item.turns.length > 0
         && item.turns.every((turn: unknown) => typeof turn === 'string'))
     if (!valid) throw new Error('Question file must be [{ name, page?, scope?, turns: string[] }]')

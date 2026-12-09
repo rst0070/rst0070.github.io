@@ -1,3 +1,4 @@
+import { ChatScope } from '../entity/chat'
 import { DocumentSummary, Section } from '../entity/content'
 
 /** Sections as the model reads them, each headed with its document's citation number. */
@@ -22,7 +23,7 @@ export function buildSystemPrompt(
     documents: DocumentSummary[],
     sections: Section[],
     numberOf: (slug: string) => number,
-    options: { scope: 'page' | 'site', page?: string, tools: boolean, notShown?: string[] },
+    options: { scope: ChatScope, page?: string, tools: boolean, notShown?: string[] },
 ): string {
     const pageScope = options.scope === 'page'
     const rules = [
