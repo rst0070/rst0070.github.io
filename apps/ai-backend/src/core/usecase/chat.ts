@@ -7,7 +7,9 @@ import { ContentCatalog } from '../port/contentCatalog'
 import { CHAT_POLICY, ChatPolicy, LLM_PRESETS, LlmPreset } from '../config'
 import { CitationLog } from '../service/citationLog'
 import { buildSystemPrompt } from '../service/prompt'
-import { TOOLS, runTool } from '../service/tools'
+import { stripCitationMarkers } from '../service/citationMarkers'
+import { TOOLS, fitSections, runTool } from '../service/tools'
+import { Section } from '../entity/content'
 
 export interface TurnOptions {
     /** Called once per tool call the model makes, as it happens. */
@@ -32,17 +34,31 @@ export class ChatUsecase {
     async start(input: ChatInput, turn: TurnOptions = {}): Promise<ChatReplyStream> {
         assertChattable(input.messages, CHAT_POLICY)
         const window = contextWindow(input.messages, CHAT_POLICY.contextWindow)
+            .map((message) => message.role === 'assistant' ? { ...message, content: stripCitationMarkers(message.content) } : message)
 
-        const preSearch = this.catalog.search(retrievalQuery(window, CHAT_POLICY), { slug: input.slug, limit: CHAT_POLICY.topK })
+        const pinned = input.scope === 'page' ? input.page : undefined
         const citations = new CitationLog()
-        citations.add(preSearch)
+        let documents = this.catalog.documents()
+        let sections: Section[]
+        let notShown: string[] = []
+        if (input.scope === 'page') {
+            const page = documents.find((doc) => doc.slug === input.page)
+            if (page === undefined) throw new ChatError('no-source')
+            documents = [page]
+            const fit = fitSections(this.catalog.read(page.slug), CHAT_POLICY.maxPageContextTokens)
+            sections = fit.shown
+            notShown = fit.cut
+        } else {
+            sections = this.catalog.search(retrievalQuery(window, CHAT_POLICY), { limit: CHAT_POLICY.topK })
+        }
+        citations.add(sections)
         const messages: LlmMessage[] = [
-            { role: 'system', content: buildSystemPrompt(this.catalog.documents(), preSearch, (slug) => citations.number(slug), { slug: input.slug, tools: this.options.tools }) },
+            { role: 'system', content: buildSystemPrompt(documents, sections, (slug) => citations.number(slug), { scope: input.scope, page: input.page, tools: this.options.tools, notShown }) },
             ...window,
         ]
 
         const first = await this.callModel(messages, 0, turn)
-        return { get citations() { return citations.list() }, deltas: this.rounds(messages, citations, first, turn) }
+        return { get citations() { return citations.list() }, deltas: this.rounds(messages, citations, first, turn, pinned) }
     }
 
     private callModel(messages: LlmMessage[], round: number, turn: TurnOptions) {
@@ -52,7 +68,7 @@ export class ChatUsecase {
     }
 
     /** The text of every round, with `\n\n` between rounds that wrote text; a round's tool calls run after its text. */
-    private async *rounds(messages: LlmMessage[], citations: CitationLog, first: Awaited<ReturnType<ChatUsecase['callModel']>>, turn: TurnOptions): AsyncGenerator<string> {
+    private async *rounds(messages: LlmMessage[], citations: CitationLog, first: Awaited<ReturnType<ChatUsecase['callModel']>>, turn: TurnOptions, pinnedPage?: string): AsyncGenerator<string> {
         let wrote = false
         for (let round = 0; ; round++) {
             const { result, withTools } = round === 0 ? first : await this.callModel(messages, round, turn)
@@ -76,7 +92,7 @@ export class ChatUsecase {
                 let content = 'Error: too many tool calls this round'
                 if (i < CHAT_POLICY.maxToolCallsPerRound) {
                     if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
-                    content = runTool(call, this.catalog, citations, CHAT_POLICY)
+                    content = runTool(call, this.catalog, citations, CHAT_POLICY, pinnedPage)
                 }
                 messages.push({ role: 'tool', toolCallId: call.id, content })
             }

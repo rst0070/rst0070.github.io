@@ -11,7 +11,7 @@ Keep this document current when layers, rules or contracts change.
 
 | Endpoint | Request | Response |
 |---|---|---|
-| `POST /chat` | `{ messages: { role: 'user' \| 'assistant', content: string }[], slug?: string }` | `{ message: { role: 'assistant', content: string }, citations: { slug, title, url }[] }`, or a stream with `Accept: text/event-stream` |
+| `POST /chat` | `{ messages: { role: 'user' \| 'assistant', content: string }[], scope?: 'page' \| 'site', page?: string }` | `{ message: { role: 'assistant', content: string }, citations: { slug, title, url }[] }`, or a stream with `Accept: text/event-stream` |
 | `GET /healthz` | none | 200 `{ ok: true }` while the process runs |
 | `GET /readyz` | none | 200 `{ ok: true }` once the catalog has loaded once, else 503 `{ error: 'not-ready' }` |
 
@@ -20,7 +20,7 @@ Anything else is 404 (`/admin/reindex*` is gone), a wrong method 405.
 - The server keeps no conversation. The client holds it and sends it every turn.
 - `system` is not an accepted role. The system prompt is always built on the server.
 - Citations are not sent back. `[n]` in the answer is `citations[n - 1]`.
-- On a note page, the client sends that note's `slug` every turn. The pre-search is limited to it; the model's own `search` covers the whole site.
+- `page` is the page the reader is on, sent whenever there is one. `scope` is `'site'` by default; `'page'` requires `page` (else 400) and limits the whole turn to that page. A `page` the catalog does not hold is 404 `no-source` in page scope and ignored in site scope. The old `slug` field is not read.
 - `/chat` before the catalog has loaded is 503 `not-ready`.
 - **Streaming.** With `Accept: text/event-stream`, `/chat` answers with server-sent events:
   - `status` `{ tool: 'search' | 'read' }`, once per tool call, at any point in the reply
@@ -118,9 +118,9 @@ Enforcement:
 
 1. **Validate** with `assertChattable`: at least one message, the last a non-blank user message, every message ≤ `maxMessageLength`.
 2. **Take the context window** with `contextWindow`: the last 6 messages, starting at a user message.
-3. **Pre-search** the catalog with `retrievalQuery` (the window's user messages, newest first), limited to `slug` when given.
-4. **Build the system prompt** with `buildSystemPrompt`: the rules, the document list (slug, title, date, headings), the pre-search sections, and the current page when `slug` is set.
-5. **Tool loop.** Call the model with `search` and `read`. Its text streams live; when the round ends, any tool calls run (`onTool` fires once per call, which becomes a `status` event) and the call repeats, at most `maxToolRounds` (3) rounds, a round with text and calls included. The assistant message sent back carries the round's text. The next call carries no tools. Text a round writes after its first tool call is dropped. A tool error (bad arguments, unknown slug or heading) goes back to the model as the result text.
+3. **Context.** Citation markers (`[1]`, `[1, 2]`, `【1†…】`, `[Source 1]`) are stripped from earlier assistant messages. Scope `site`: pre-search the catalog with `retrievalQuery` (the window's user messages, newest first). Scope `page`: read the page itself (sections that exceed `maxPageContextTokens` are named by heading), or `no-source` if the catalog lacks it.
+4. **Build the system prompt** with `buildSystemPrompt`: the rules, the document list (slug, title, date, headings), the sections in context, and the current page when `page` is given. In page scope the list holds only that page and the model is told to say the page does not cover a question rather than answer from elsewhere.
+5. **Tool loop.** Call the model with `search` and `read`. Its text streams live; when the round ends, any tool calls run (`onTool` fires once per call, which becomes a `status` event) and the call repeats, at most `maxToolRounds` (3) rounds, a round with text and calls included. The assistant message sent back carries the round's text. The next call carries no tools. Text a round writes after its first tool call is dropped. In page scope `search` is pinned to the page and `read` of another slug returns `Error: out-of-scope`. A tool error (bad arguments, unknown slug or heading, out of scope) goes back to the model as the result text.
 6. **Answer.** `deltas` is the text of every round, in order, with `\n\n` between two rounds that wrote text. `start` resolves once the model has accepted the first call, so that refusal happens before any text; the rest of the turn (tools, later rounds) runs as `deltas` is read, and a later failure is an `error` event. `citations` (documents whose sections the model was shown, first-seen order, append-only) is the list so far; the event stream reads it before each delta.
 7. **Reply.** `/chat` streams the text as events, or `ChatUsecase.reply` collects it into one message.
 

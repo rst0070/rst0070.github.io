@@ -8,8 +8,10 @@ export interface Message {
 
 export interface ChatInput {
     messages: Message[]
-    /** Set on a note page: retrieval is limited to that note. */
-    slug?: string
+    /** 'page' answers only from `page`; 'site' answers from the whole site. */
+    scope: 'page' | 'site'
+    /** The page the reader is on. Required when scope is 'page'. */
+    page?: string
 }
 
 export interface Citation {

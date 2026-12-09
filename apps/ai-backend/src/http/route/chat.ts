@@ -19,7 +19,7 @@ export interface ChatRouteDeps {
 // a client never trims its history. Content limits are core's (CHAT_POLICY).
 export const MAX_BODY_BYTES = 512 * 1024
 const MAX_MESSAGES = 50
-const MAX_SLUG_LENGTH = 200
+const MAX_PAGE_LENGTH = 200
 
 export async function handleChat(request: Request, deps: ChatRouteDeps): Promise<Response> {
     if (!deps.isReady()) throw new HttpError(503, 'not-ready')
@@ -45,18 +45,23 @@ export async function handleChat(request: Request, deps: ChatRouteDeps): Promise
 function parseChatInput(body: unknown): ChatInput {
     if (!isRecord(body)) throw badRequest('Body must be a JSON object')
 
-    const { messages, slug } = body
+    const { messages, scope = 'site', page } = body
     if (!Array.isArray(messages)) throw badRequest('`messages` must be an array')
     if (messages.length > MAX_MESSAGES) throw badRequest(`At most ${MAX_MESSAGES} messages`)
     if (!messages.every(isMessage)) {
         throw badRequest('Each message must be { role: "user" | "assistant", content: string }')
     }
+    if (scope !== 'page' && scope !== 'site') throw badRequest('`scope` must be "page" or "site"')
 
-    if (slug === undefined) return { messages: messages.map(toMessage) }
-    if (typeof slug !== 'string' || slug === '' || slug.length > MAX_SLUG_LENGTH) {
-        throw badRequest('`slug` must be a non-empty string')
+    // The old `slug` field is not read: a stale client gets site scope.
+    if (page === undefined) {
+        if (scope === 'page') throw badRequest('`page` is required when `scope` is "page"')
+        return { messages: messages.map(toMessage), scope }
     }
-    return { messages: messages.map(toMessage), slug }
+    if (typeof page !== 'string' || page === '' || page.length > MAX_PAGE_LENGTH) {
+        throw badRequest('`page` must be a non-empty string')
+    }
+    return { messages: messages.map(toMessage), scope, page }
 }
 
 function isMessage(value: unknown): value is Message {
