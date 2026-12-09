@@ -7,8 +7,8 @@ import type { Turn } from './use-chat';
 const STORAGE_KEY = 'chat';
 
 export interface PersistedChat {
-    /** What the conversation searched: a page's slug, or undefined for the whole site. */
-    slug: string | undefined;
+    /** The scope the toggle was on. */
+    scope: Scope;
     open: boolean;
     turns: Turn[];
 }
@@ -43,7 +43,5 @@ export function saveChat(chat: PersistedChat): void {
  */
 export function resumeOn(saved: PersistedChat | null, pageSlug: string | undefined): { scope: Scope; turns: Turn[]; open: boolean } | null {
     if (saved === null || saved.turns.length === 0) return null;
-    if (saved.slug === undefined) return { scope: 'site', turns: saved.turns, open: saved.open };
-    if (saved.slug === pageSlug) return { scope: 'page', turns: saved.turns, open: saved.open };
     return null;
 }

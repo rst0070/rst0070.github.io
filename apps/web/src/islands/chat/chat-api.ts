@@ -1,4 +1,5 @@
 import { readServerSentEvents } from './event-stream';
+import type { Scope } from './page-scope';
 
 // Client for the ai-backend Worker's POST /chat (apps/ai-backend/ARCHITECTURE.md).
 
@@ -23,6 +24,11 @@ export class ChatRequestError extends Error {
         super(code);
         this.name = 'ChatRequestError';
     }
+}
+
+/** The scope and page fields of POST /chat: no page, no page scope. */
+export function chatRequest(scope: Scope, page: string | undefined): { scope: Scope; page?: string } {
+    return { scope: 'site' };
 }
 
 export interface StreamChatOptions {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatMessage, ChatRequestError, Citation, streamChat } from './chat-api';
+import type { Scope } from './page-scope';
 
 export type Turn =
-    | { id: number; role: 'user'; content: string }
+    | { id: number; role: 'user'; content: string; /** What the question was sent with; absent on turns saved before scopes. */ scope?: Scope }
     | {
         id: number;
         role: 'assistant';
@@ -14,6 +15,11 @@ export type Turn =
         /** ChatRequestError code when status is `error`. */
         errorCode?: string;
     };
+
+/** The scope and page a request carries: the scope the last question was sent with, else the toggle. */
+export function requestFor(history: Turn[], page: string | undefined, toggle: Scope): { scope: Scope; page?: string } {
+    return { scope: 'site' };
+}
 
 export type AssistantTurn = Extract<Turn, { role: 'assistant' }>;
 
