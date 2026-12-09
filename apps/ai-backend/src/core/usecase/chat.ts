@@ -41,41 +41,46 @@ export class ChatUsecase {
             ...window,
         ]
 
-        const callModel = (round: number) => {
-            const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
-            return this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
-                .then((result) => ({ result, withTools }))
-        }
-        const first = await callModel(0)
-        const catalog = this.catalog
-        const deltas = (async function* () {
-            let wrote = false
-            for (let round = 0; ; round++) {
-                const { result, withTools } = round === 0 ? first : await callModel(round)
-                let roundText = ''
-                for await (const piece of result.text) {
-                    if (piece === '') continue
-                    if (roundText === '' && wrote) yield '\n\n'
-                    roundText += piece
-                    wrote = true
-                    yield piece
-                }
-                const calls = await result.toolCalls()
-                if (calls.length === 0) return
-                if (!withTools) throw new ModelError('unknown', 'The model called a tool when none were offered')
+        const first = await this.callModel(messages, 0, turn)
+        return { get citations() { return citations.list() }, deltas: this.rounds(messages, citations, first, turn) }
+    }
 
-                messages.push({ role: 'assistant', content: roundText, toolCalls: calls })
-                for (const [i, call] of calls.entries()) {
-                    let content = 'Error: too many tool calls this round'
-                    if (i < CHAT_POLICY.maxToolCallsPerRound) {
-                        if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
-                        content = runTool(call, catalog, citations, CHAT_POLICY)
-                    }
-                    messages.push({ role: 'tool', toolCallId: call.id, content })
-                }
+    private callModel(messages: LlmMessage[], round: number, turn: TurnOptions) {
+        const withTools = this.options.tools && round < CHAT_POLICY.maxToolRounds
+        return this.llm.stream({ messages, ...(this.options.preset ?? LLM_PRESETS.chat), ...(withTools ? { tools: TOOLS } : {}), ...(turn.signal ? { signal: turn.signal } : {}) })
+            .then((result) => ({ result, withTools }))
+    }
+
+    /** The text of every round, with `\n\n` between rounds that wrote text; a round's tool calls run after its text. */
+    private async *rounds(messages: LlmMessage[], citations: CitationLog, first: Awaited<ReturnType<ChatUsecase['callModel']>>, turn: TurnOptions): AsyncGenerator<string> {
+        let wrote = false
+        for (let round = 0; ; round++) {
+            const { result, withTools } = round === 0 ? first : await this.callModel(messages, round, turn)
+            let roundText = ''
+            for await (const piece of result.text) {
+                if (piece === '') continue
+                if (roundText === '' && wrote) yield '\n\n'
+                roundText += piece
+                wrote = true
+                yield piece
             }
-        })()
-        return { get citations() { return citations.list() }, deltas }
+            const calls = await result.toolCalls()
+            if (calls.length === 0) return
+            if (!withTools) {
+                if (roundText !== '') return // the answer wins over a tool call nobody offered
+                throw new ModelError('unknown', 'The model called a tool when none were offered')
+            }
+
+            messages.push({ role: 'assistant', content: roundText, toolCalls: calls })
+            for (const [i, call] of calls.entries()) {
+                let content = 'Error: too many tool calls this round'
+                if (i < CHAT_POLICY.maxToolCallsPerRound) {
+                    if (call.name === 'search' || call.name === 'read') turn.onTool?.(call.name)
+                    content = runTool(call, this.catalog, citations, CHAT_POLICY)
+                }
+                messages.push({ role: 'tool', toolCallId: call.id, content })
+            }
+        }
     }
 
     /** The whole reply at once: `start`, with the text collected. */

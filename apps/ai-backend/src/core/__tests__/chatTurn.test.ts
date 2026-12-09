@@ -97,4 +97,12 @@ describe('chat turn details', () => {
         expect(llm.calls.map((c) => c.tools !== undefined)).toEqual([true, true, true, false])
         expect(reply.message.content).toBe('r0\n\nr1\n\nr2\n\nend')
     })
+
+    it('keeps the answer when the tool-free round also carries a stray tool call', async () => {
+        const llm = new ScriptedLlm((i, { tools }) => tools === undefined ? textThenCall('end', 'stray', 'search', { query: 'x' }) : call(`c${i}`, 'search', { query: 'x' }))
+
+        const reply = await new ChatUsecase(new FakeCatalog(), llm).reply(ask)
+
+        expect(reply.message.content).toBe('end')
+    })
 })

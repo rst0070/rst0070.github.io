@@ -8,7 +8,8 @@ import { LlmStub, Reply } from './support/llmStub'
 const ASK = { messages: [{ role: 'user', content: 'What is a?' }] }
 const search = { name: 'search', args: { query: 'alpha' } }
 const read = { name: 'read', args: { slug: 'b' } }
-const checking: Reply = { text: ['Let me ', 'check.'], tool: read }
+const checking: Reply = { text: ['Let me ', 'check.'], tool: search }
+const checkingThenReading: Reply = { text: ['Let me ', 'check.'], tool: read }
 const answering: Reply = { text: ['Ans', 'wer.'] }
 
 let llm: LlmStub | undefined
@@ -110,7 +111,7 @@ describe('chat_live_stream', () => {
     })
 
     it('chat_live_stream__ac_5 reports the citations again before the next delta once a tool call grew them', async () => {
-        const { stream } = await boot((i) => i === 0 ? checking : answering)
+        const { stream } = await boot((i) => i === 0 ? checkingThenReading : answering)
 
         const events = parseEvents(await (await stream()).text())
 
@@ -151,10 +152,7 @@ describe('chat_live_stream', () => {
 
         expect(reply).toEqual({
             message: { role: 'assistant', content: 'Let me check.\n\nAnswer.' },
-            citations: [
-                { slug: 'a', title: 'Note A', url: '/notes/a' },
-                { slug: 'b', title: 'Note B', url: '/notes/b' },
-            ],
+            citations: [{ slug: 'a', title: 'Note A', url: '/notes/a' }],
         })
     })
 })

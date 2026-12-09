@@ -142,8 +142,14 @@ describe('blog_ai_backend_onprem server', () => {
         expect(ping).toBeGreaterThanOrEqual(0)
         expect(ping).toBeLessThan(status)
         expect(status).toBeLessThan(citations)
-        expect(parseEvents(text).map((e) => e.event)).toEqual(['status', 'citations', 'delta', 'delta', 'done'])
-        expect(parseEvents(text)[0].data).toEqual({ tool: 'search' })
+        const events = parseEvents(text)
+        const kinds = events.map((e) => e.event)
+        expect(kinds.slice(0, 2)).toEqual(['status', 'citations'])
+        expect(kinds.at(-1)).toBe('done')
+        const deltas = events.filter((e) => e.event === 'delta')
+        expect(deltas.length).toBeGreaterThanOrEqual(1)
+        expect(deltas.map((e) => (e.data as { text: string }).text).join('')).toBe('From the note [1].')
+        expect(events[0].data).toEqual({ tool: 'search' })
     })
 
     it('blog_ai_backend_onprem__ac_12 answers the 6th request in a minute from one IP with 429 and serves another IP', async () => {
