@@ -17,7 +17,7 @@ export interface ChatPanelProps {
     chat: Chat;
     /** Whether retrieval is limited to the page being viewed. */
     scopedToPage: boolean;
-    /** The indexed page being viewed, if any; offers the page/site switch. */
+    /** The indexed page being viewed, if any; offers the scope toggle above the input. */
     pageSlug: string | undefined;
     scope: Scope;
     onScopeChange: (scope: Scope) => void;
@@ -51,7 +51,7 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     const submit = (text: string) => {
         if (streaming || text.trim() === '') return;
         pinnedToBottom.current = true;
-        send(text);
+        send(text, scope);
         setDraft('');
     };
 
@@ -84,22 +84,6 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                         <CloseIcon />
                     </button>
                 </div>
-                {pageSlug !== undefined && (
-                    <div className="chat-scope" role="radiogroup" aria-label="Search scope">
-                        {(['page', 'site'] as const).map((value) => (
-                            <button
-                                key={value}
-                                type="button"
-                                role="radio"
-                                aria-checked={scope === value}
-                                className="chat-scope-option"
-                                onClick={() => onScopeChange(value)}
-                            >
-                                {value === 'page' ? 'This page' : 'Whole site'}
-                            </button>
-                        ))}
-                    </div>
-                )}
             </div>
 
             <div className="chat-log" ref={log} onScroll={onScroll} aria-live="polite" aria-busy={streaming}>
@@ -124,11 +108,30 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                             key={turn.id}
                             turn={turn}
                             scopedToPage={scopedToPage}
-                            onRetry={i === turns.length - 1 ? retry : undefined}
+                            onRetry={i === turns.length - 1 ? () => retry(scope) : undefined}
                         />
                     ))
                 )}
             </div>
+
+            {pageSlug !== undefined && (
+                <div className="chat-scope-bar">
+                    <div className="chat-scope" role="radiogroup" aria-label="Search scope">
+                        {(['page', 'site'] as const).map((value) => (
+                            <button
+                                key={value}
+                                type="button"
+                                role="radio"
+                                aria-checked={scope === value}
+                                className="chat-scope-option"
+                                onClick={() => onScopeChange(value)}
+                            >
+                                {value === 'page' ? 'This page' : 'Whole site'}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             <form className="chat-form" onSubmit={onSubmit}>
                 <textarea
@@ -155,7 +158,12 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
 
 export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
     if (turn.role === 'user') {
-        return <div className="chat-turn chat-turn-user">{turn.content}</div>;
+        return (
+            <div className="chat-turn chat-turn-user">
+                <span>{turn.content}</span>
+                {turn.scope !== undefined && <span className="chat-turn-scope">{turn.scope === 'page' ? 'This page' : 'Whole site'}</span>}
+            </div>
+        );
     }
 
     return (

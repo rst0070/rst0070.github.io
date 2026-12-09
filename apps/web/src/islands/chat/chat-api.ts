@@ -28,13 +28,18 @@ export class ChatRequestError extends Error {
 
 /** The scope and page fields of POST /chat: no page, no page scope. */
 export function chatRequest(scope: Scope, page: string | undefined): { scope: Scope; page?: string } {
-    return { scope: 'site' };
+    const request: { scope: Scope; page?: string } = { scope: page === undefined ? 'site' : scope };
+    if (page !== undefined) request.page = page;
+    return request;
 }
 
 export interface StreamChatOptions {
     apiUrl: string;
     messages: ChatMessage[];
-    /** Limits retrieval to one page (a note's slug, or `portfolio`). */
+    /** What the question is limited to, and the page the reader is on (see chatRequest). */
+    scope?: Scope;
+    page?: string;
+    /** The field before scopes existed; the Worker ignores it. */
     slug?: string;
     signal: AbortSignal;
     onCitations: (citations: Citation[]) => void;
@@ -54,7 +59,11 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
         response = await fetch(new URL('/chat', options.apiUrl), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-            body: JSON.stringify({ messages: options.messages, ...(options.slug === undefined ? {} : { slug: options.slug }) }),
+            body: JSON.stringify({
+                messages: options.messages,
+                ...(options.scope === undefined ? {} : chatRequest(options.scope, options.page)),
+                ...(options.slug === undefined ? {} : { slug: options.slug }),
+            }),
             signal: options.signal,
         });
     } catch (error) {

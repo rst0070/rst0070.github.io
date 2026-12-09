@@ -37,11 +37,14 @@ export function saveChat(chat: PersistedChat): void {
 }
 
 /**
- * What a new page does with the saved chat, by the scope rules: a site-wide
- * chat carries on (and stays site-wide), a chat about a page carries on only
- * on that same page, and starts over anywhere else.
+ * What a new page does with the saved chat: it always carries on, with the
+ * scope it was left on. Where the page has no slug the toggle is hidden and
+ * requests go out as site scope (see chatRequest).
  */
 export function resumeOn(saved: PersistedChat | null, pageSlug: string | undefined): { scope: Scope; turns: Turn[]; open: boolean } | null {
     if (saved === null || saved.turns.length === 0) return null;
-    return null;
+    // A chat saved before scopes carries `slug`: it was about that page, or the whole site.
+    const old = saved as { slug?: string };
+    const scope: Scope = 'scope' in saved ? saved.scope : old.slug !== undefined && old.slug === pageSlug ? 'page' : 'site';
+    return { scope, turns: saved.turns, open: saved.open };
 }
