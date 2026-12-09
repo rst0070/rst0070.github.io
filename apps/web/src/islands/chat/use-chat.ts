@@ -9,6 +9,8 @@ export type Turn =
         content: string;
         citations: Citation[];
         status: 'streaming' | 'done' | 'stopped' | 'error';
+        /** A tool is running since the last delta (shown as "Searching the site…"). */
+        searching?: boolean;
         /** ChatRequestError code when status is `error`. */
         errorCode?: string;
     };
@@ -52,9 +54,10 @@ export function useChat(apiUrl: string, slug: string | undefined): Chat {
                 slug,
                 signal: current.signal,
                 onCitations: (citations) => updateLast(() => ({ citations })),
-                onDelta: (text) => updateLast((last) => ({ content: last.content + text })),
+                onDelta: (text) => updateLast((last) => ({ content: last.content + text, searching: false })),
+                onStatus: () => updateLast(() => ({ searching: true })),
             });
-            updateLast(() => ({ status: 'done' }));
+            updateLast(() => ({ status: 'done', searching: false }));
         } catch (error) {
             if (current.signal.aborted) {
                 updateLast(() => ({ status: 'stopped' }));

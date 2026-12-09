@@ -158,7 +158,8 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
         return <div className="chat-turn chat-turn-user">{turn.content}</div>;
     }
 
-    const waiting = turn.status === 'streaming' && turn.content === '';
+    const streaming = turn.status === 'streaming';
+    const waiting = streaming && turn.content === '';
     return (
         <div className="chat-turn chat-turn-assistant">
             {waiting && <p className="chat-status">Searching the site…</p>}
@@ -169,6 +170,7 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
                     </ReactMarkdown>
                 </div>
             )}
+            {streaming && !waiting && turn.searching === true && <p className="chat-status">Searching the site…</p>}
             {turn.status === 'stopped' && <p className="chat-status">Stopped.</p>}
             {turn.status === 'error' && (
                 <p className="chat-status chat-error" role="alert">
