@@ -142,7 +142,7 @@ describe('blog_ai_backend_onprem server', () => {
         expect(ping).toBeGreaterThanOrEqual(0)
         expect(ping).toBeLessThan(status)
         expect(status).toBeLessThan(citations)
-        expect(parseEvents(text).map((e) => e.event)).toEqual(['status', 'citations', 'delta', 'done'])
+        expect(parseEvents(text).map((e) => e.event)).toEqual(['status', 'citations', 'delta', 'delta', 'done'])
         expect(parseEvents(text)[0].data).toEqual({ tool: 'search' })
     })
 

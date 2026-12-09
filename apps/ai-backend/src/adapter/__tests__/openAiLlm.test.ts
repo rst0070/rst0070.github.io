@@ -45,7 +45,7 @@ describe('OpenAI-compatible LLM adapter', () => {
         const tools = [{ name: 'search', description: 'd', parameters: { type: 'object' } }]
         const result = await adapter.stream({ ...params, tools })
 
-        expect(result).toEqual({ kind: 'tool-calls', calls: [{ id: 'call_1', name: 'search', arguments: { query: 'cats' } }] })
+        expect(await result.toolCalls()).toEqual([{ id: 'call_1', name: 'search', arguments: { query: 'cats' } }])
         expect(request.auth).toBe('Bearer key')
         expect(request.body).toMatchObject({ model: 'test-model', stream: true })
         expect(request.body?.tools?.[0]).toMatchObject({ type: 'function', function: { name: 'search' } })

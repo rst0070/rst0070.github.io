@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Section } from '../entity/content'
 import { ModelError } from '../error/model'
 import { ChatUsecase } from '../usecase/chat'
-import { FakeCatalog, ScriptedLlm, call, text } from './chat/fakes'
+import { FakeCatalog, ScriptedLlm, call, text, textThenCall } from './chat/fakes'
 
 const ask = { messages: [{ role: 'user' as const, content: 'what is in the notes?' }] }
 const toolMessages = (llm: ScriptedLlm) => llm.calls.at(-1)?.messages.filter((m) => m.role === 'tool') ?? []
@@ -11,7 +11,7 @@ describe('chat turn details', () => {
     it('numbers documents in first-seen order, in the prompt and in tool results', async () => {
         const llm = new ScriptedLlm((i) => i === 0 ? call('c0', 'read', { slug: 'b' }) : text('answer'))
 
-        const { citations } = await new ChatUsecase(new FakeCatalog(['a']), llm).start(ask)
+        const { citations } = await new ChatUsecase(new FakeCatalog(['a']), llm).reply(ask)
 
         expect(citations.map((c) => c.slug)).toEqual(['a', 'b'])
         expect(llm.calls[0]?.messages[0]?.content).toContain('### [1] Note A > Intro')
@@ -44,7 +44,7 @@ describe('chat turn details', () => {
 
     it('runs only maxToolCallsPerRound calls a round and answers the rest with an error', async () => {
         const calls = [1, 2, 3, 4, 5].map((n) => ({ id: `c${n}`, name: 'search', arguments: { query: 'x' } }))
-        const llm = new ScriptedLlm((i) => i === 0 ? { kind: 'tool-calls', calls } : text('ok'))
+        const llm = new ScriptedLlm((i) => i === 0 ? { text: [], calls } : text('ok'))
         const tools: string[] = []
 
         await new ChatUsecase(new FakeCatalog(), llm).reply(ask, { onTool: (t) => tools.push(t) })
@@ -75,5 +75,26 @@ describe('chat turn details', () => {
 
         expect(llm.calls[0]?.tools).toBeUndefined()
         expect(llm.calls[0]?.messages[0]?.content).not.toContain('tools')
+    })
+
+    it('yields the separator once between two rounds that wrote text, and none before a tool-only round', async () => {
+        const rounds = [textThenCall('Checking.', 'c0', 'search', { query: 'x' }), call('c1', 'search', { query: 'y' }), text('Done.')]
+        const llm = new ScriptedLlm((i) => rounds[i]!)
+
+        const { deltas } = await new ChatUsecase(new FakeCatalog(), llm).start(ask)
+        const pieces: string[] = []
+        for await (const delta of deltas) pieces.push(delta)
+
+        expect(pieces).toEqual(['Checking.', '\n\n', 'Done.'])
+        expect(llm.calls[1]?.messages.find((m) => m.role === 'assistant')).toMatchObject({ content: 'Checking.' })
+    })
+
+    it('counts a round with text and a tool call as a tool round', async () => {
+        const llm = new ScriptedLlm((i, { tools }) => tools === undefined ? text('end') : textThenCall(`r${i}`, `c${i}`, 'search', { query: 'x' }))
+
+        const reply = await new ChatUsecase(new FakeCatalog(), llm).reply(ask)
+
+        expect(llm.calls.map((c) => c.tools !== undefined)).toEqual([true, true, true, false])
+        expect(reply.message.content).toBe('r0\n\nr1\n\nr2\n\nend')
     })
 })

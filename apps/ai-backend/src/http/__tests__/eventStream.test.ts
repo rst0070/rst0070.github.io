@@ -67,10 +67,10 @@ describe('eventStreamResponse', () => {
                     return: () => Promise.reject(new Error('close failed')),
                 }),
             },
-        }), { heartbeatMs: 1000, signal: never })
+        }), { heartbeatMs: 20, signal: never })
 
         const reader = response.body!.getReader()
-        await reader.read() // citations
+        await reader.read() // the first ping commits the response
         await reader.cancel()
         await sleep(20)
         process.off('unhandledRejection', onUnhandled)

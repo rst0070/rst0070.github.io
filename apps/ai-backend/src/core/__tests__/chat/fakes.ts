@@ -1,5 +1,5 @@
 import { DocumentSummary, Section } from '../../entity/content'
-import { CompletionParams, ToolCall } from '../../entity/llm'
+import { CompletionParams, CompletionResult, ToolCall } from '../../entity/llm'
 import { CatalogError } from '../../error/catalog'
 import { ContentCatalog } from '../../port/contentCatalog'
 import { LlmPort } from '../../port/llm'
@@ -42,7 +42,8 @@ export class FakeCatalog implements ContentCatalog {
     }
 }
 
-type Step = { kind: 'tool-calls', calls: ToolCall[] } | { kind: 'text', deltas: string[] }
+/** One round: the text it streams, then the tool calls it ends with. */
+interface Step { text: string[], calls: ToolCall[] }
 
 /** Answers each call from `script(callIndex, params)`, and records the calls. */
 export class ScriptedLlm implements LlmPort {
@@ -52,17 +53,21 @@ export class ScriptedLlm implements LlmPort {
 
     constructor(private readonly script: (index: number, params: CompletionParams) => Step) {}
 
-    async stream(params: CompletionParams) {
+    async stream(params: CompletionParams): Promise<CompletionResult> {
         const step = this.script(this.calls.length, params)
         this.calls.push({ ...params, messages: [...params.messages] })
-        if (step.kind === 'tool-calls') return step
         const markConsumed = () => { this.consumed = true }
-        return { kind: 'text' as const, deltas: (async function* () {
-            markConsumed()
-            yield* step.deltas
-        })() }
+        return {
+            text: (async function* () {
+                markConsumed()
+                yield* step.text
+            })(),
+            toolCalls: async () => step.calls,
+        }
     }
 }
 
-export const call = (id: string, name: string, args: unknown): Step => ({ kind: 'tool-calls', calls: [{ id, name, arguments: args }] })
-export const text = (...deltas: string[]): Step => ({ kind: 'text', deltas })
+export const call = (id: string, name: string, args: unknown): Step => ({ text: [], calls: [{ id, name, arguments: args }] })
+export const text = (...deltas: string[]): Step => ({ text: deltas, calls: [] })
+/** A round that writes `before`, then calls the tool. */
+export const textThenCall = (before: string, id: string, name: string, args: unknown): Step => ({ text: [before], calls: [{ id, name, arguments: args }] })
