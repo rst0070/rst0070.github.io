@@ -12,15 +12,20 @@ async function run(response: Response | (() => Promise<Response>), slug?: string
     const fetchMock = vi.fn(typeof response === 'function' ? response : async () => response);
     vi.stubGlobal('fetch', fetchMock);
     const received: { citations: unknown[]; deltas: string[] } = { citations: [], deltas: [] };
+    const order: string[] = [];
     const result = streamChat({
         apiUrl: 'https://ai.example',
         messages: [{ role: 'user', content: 'hi' }],
         slug,
         signal: new AbortController().signal,
         onCitations: (value) => received.citations.push(value),
-        onDelta: (text) => received.deltas.push(text),
+        onDelta: (text) => {
+            received.deltas.push(text);
+            order.push(`delta:${text}`);
+        },
+        onStatus: () => order.push('status'),
     });
-    return { fetchMock, received, result };
+    return { fetchMock, received, order, result };
 }
 
 afterEach(() => {
@@ -37,6 +42,13 @@ describe('streamChat', () => {
         expect(String(url)).toBe('https://ai.example/chat');
         expect(init.headers).toMatchObject({ Accept: 'text/event-stream' });
         expect(JSON.parse(init.body as string)).toEqual({ messages: [{ role: 'user', content: 'hi' }], slug: 'a' });
+    });
+
+    it('chat_live_stream__ac_9 reports a status once, between the deltas', async () => {
+        const { order, result } = await run(eventStream(['delta', { text: 'a' }], ['status', { tool: 'search' }], ['delta', { text: 'b' }], ['done', {}]));
+
+        await expect(result).resolves.toBeUndefined();
+        expect(order).toEqual(['delta:a', 'status', 'delta:b']);
     });
 
     it('rejects with the Worker\'s error code', async () => {
