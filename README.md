@@ -32,7 +32,7 @@ apps/
 packages/
 └── content/             # note types, slug rules and loaders shared by the site and the Worker
 docs/                    # explainers and guides (start with ai-chat.md)
-.github/workflows/       # deploy-web.yaml builds and publishes the site; ai-backend.yaml deploys the Worker and reindexes
+.github/workflows/       # deploy-web.yaml builds and publishes the site; ai-backend.yaml checks the chat server; a blog-ai-backend/vX.Y.Z tag publishes its image and chart
 ```
 
 ## Quick start

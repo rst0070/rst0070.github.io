@@ -2,6 +2,8 @@ apiVersion: v2
 name: blog-ai-backend
 description: Chat backend for rst0070.github.io (Node server, answers from the site's content.json)
 type: application
-version: 0.1.1
+# Placeholders: a blog-ai-backend/vX.Y.Z git tag sets both at release
+# (helm package --version X.Y.Z --app-version X.Y.Z). Do not bump them here.
+version: 0.0.0-dev
 # The image tag this chart installs.
-appVersion: "0.1.1"
+appVersion: "0.0.0-dev"
