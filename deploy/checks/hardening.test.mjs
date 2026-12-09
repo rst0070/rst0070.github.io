@@ -43,22 +43,22 @@ test('blog_ai_backend_onprem__ac_16 fails the render when existingSecret is empt
     assert.match(renamed.stdout, /^ {2}name: foo$/m)
 })
 
-const chartYaml = 'version: 0.3.0\nappVersion: "1.4.2"\n'
+const ref = 'blog-ai-backend/v0.3.0'
 const registry = (answers) => async (url) => ({ status: answers[url.includes('/charts/') ? 'chart' : 'image'] })
 
 test('blog_ai_backend_onprem__ac_17 pushes only what is absent: both, neither, or only the missing chart', async () => {
-    const both = await plan({ chartYaml, lookup: registry({ image: 404, chart: 404 }) })
+    const both = await plan({ ref, lookup: registry({ image: 404, chart: 404 }) })
     assert.deepEqual([both.publishImage, both.publishChart], [true, true])
-    const none = await plan({ chartYaml, lookup: registry({ image: 200, chart: 200 }) })
+    const none = await plan({ ref, lookup: registry({ image: 200, chart: 200 }) })
     assert.deepEqual([none.publishImage, none.publishChart], [false, false])
-    const partial = await plan({ chartYaml, lookup: registry({ image: 200, chart: 404 }) })
+    const partial = await plan({ ref, lookup: registry({ image: 200, chart: 404 }) })
     assert.deepEqual([partial.publishImage, partial.publishChart], [false, true])
 })
 
 test('blog_ai_backend_onprem__ac_17 fails on a 401 or 5xx instead of publishing', async () => {
     for (const status of [401, 403, 500]) {
-        await assert.rejects(plan({ chartYaml, lookup: registry({ image: status, chart: 404 }) }), new RegExp(String(status)))
-        await assert.rejects(plan({ chartYaml, lookup: registry({ image: 404, chart: status }) }), new RegExp(String(status)))
+        await assert.rejects(plan({ ref, lookup: registry({ image: status, chart: 404 }) }), new RegExp(String(status)))
+        await assert.rejects(plan({ ref, lookup: registry({ image: 404, chart: status }) }), new RegExp(String(status)))
     }
 })
 

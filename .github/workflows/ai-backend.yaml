@@ -1,12 +1,17 @@
-# Checks apps/ai-backend (the chat server) on every pull request and on pushes
-# to main: typecheck, lint (the layer rules) and tests; builds and smoke-tests
-# the image; lints and renders the Helm chart. On main, publishes the image and
-# the chart to GHCR when the chart version is not there yet.
+# Checks apps/ai-backend (the chat server) on every pull request, on pushes to
+# main and on release tags: typecheck, lint (the layer rules) and tests; builds
+# and smoke-tests the image; lints and renders the Helm chart.
+#
+# Releasing: push a tag blog-ai-backend/vX.Y.Z on a commit that is on main. The
+# image and the chart are published to GHCR as X.Y.Z, each only if that version
+# is not there yet. Chart.yaml holds a 0.0.0-dev placeholder; the tag is the
+# only place the version is written.
 name: ai-backend
 
 on:
   push:
     branches: ["main"]
+    tags: ["blog-ai-backend/v*"]
   pull_request:
   workflow_dispatch:
 
@@ -95,7 +100,7 @@ jobs:
 
   publish:
     needs: [check, image, chart]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'blog-ai-backend/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -103,6 +108,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      # A tag can point at any commit; release only what has been merged.
+      - name: Tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -111,9 +121,10 @@ jobs:
         uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
         with:
           version: v4.0.4
+      # Refuses a tag that is not blog-ai-backend/vX.Y.Z.
       - name: Already published?
         id: decide
-        run: node deploy/scripts/should-publish.mjs deploy/helm/blog-ai-backend/Chart.yaml
+        run: node deploy/scripts/should-publish.mjs "$GITHUB_REF_NAME"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -135,5 +146,5 @@ jobs:
       - name: Package and push the chart
         if: steps.decide.outputs.publishChart == 'true'
         run: |
-          helm package deploy/helm/blog-ai-backend --destination "$RUNNER_TEMP"
+          helm package deploy/helm/blog-ai-backend --version "${{ steps.decide.outputs.version }}" --app-version "${{ steps.decide.outputs.version }}" --destination "$RUNNER_TEMP"
           helm push "$RUNNER_TEMP/blog-ai-backend-${{ steps.decide.outputs.version }}.tgz" oci://ghcr.io/rst0070/charts

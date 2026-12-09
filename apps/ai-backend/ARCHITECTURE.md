@@ -147,3 +147,23 @@ VITE_AI_API_URL=http://localhost:8080 pnpm --filter @rst0070/web dev
 ```
 
 Checks: `pnpm typecheck`, `pnpm lint` and `pnpm test`.
+
+## Releasing
+
+A git tag is the release, and the only place the version is written:
+
+```sh
+git switch main && git pull
+git tag blog-ai-backend/v0.1.2
+git push origin blog-ai-backend/v0.1.2
+```
+
+The `ai-backend` workflow runs the checks on the tag, verifies the tagged commit is on
+`main`, then publishes `ghcr.io/rst0070/blog-ai-backend:0.1.2` and
+`oci://ghcr.io/rst0070/charts/blog-ai-backend:0.1.2` (chart `version` and `appVersion`
+both set from the tag by `helm package`). Each is pushed only if that version is absent,
+so re-running a failed release finishes it and nothing is ever overwritten. Pushes to
+`main` only run the checks.
+
+`Chart.yaml` holds `0.0.0-dev` as a placeholder; do not bump it. Rendering the chart from
+source therefore points at a nonexistent image: pass `--set image.tag=<version>`.
