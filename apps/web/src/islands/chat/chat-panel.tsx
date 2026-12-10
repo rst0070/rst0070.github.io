@@ -182,7 +182,7 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
         );
     }
 
-    const { markdown, sources, label } = renderCitations(turn.content, turn.citations, turn.status === 'done');
+    const { markdown, sources, label } = renderCitations(turn.content, turn.citations, turn.status === 'done' || turn.status === 'stopped');
 
     return (
         <div className="chat-turn chat-turn-assistant">
@@ -202,7 +202,7 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
             )}
             {sources.length > 0 && turn.status !== 'error' && (
                 <>
-                    {label === 'Searched' && <p className="chat-status">Searched</p>}
+                    <p className="chat-status">{label}</p>
                     <ol className="chat-sources" aria-label={label}>
                         {sources.map((citation) => (
                             <li key={citation.slug}>

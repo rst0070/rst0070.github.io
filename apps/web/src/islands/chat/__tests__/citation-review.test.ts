@@ -41,5 +41,15 @@ describe('TurnView sources', () => {
 
         expect(html).toContain('title="Note A"');
         expect(html).toContain('aria-label="Sources"');
+        expect(html).toContain('<p class="chat-status">Sources</p>');
+    });
+
+    it('shows a Searched caption and list for a stopped answer without markers', () => {
+        const turn: Turn = { id: 1, role: 'assistant', content: 'Partial answer', citations: [a, b], status: 'stopped' };
+        const html = renderToStaticMarkup(createElement(TurnView, { turn, scopedToPage: false }));
+
+        expect(html).toContain('<p class="chat-status">Searched</p>');
+        expect(html).toContain('aria-label="Searched"');
+        expect(html).toContain('Note B');
     });
 });
