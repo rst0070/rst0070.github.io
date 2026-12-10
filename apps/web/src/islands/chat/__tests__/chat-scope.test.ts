@@ -158,10 +158,13 @@ describe('chat scope per message', () => {
         expect(requestFor(turns.slice(0, 1), undefined, 'page')).toEqual({ scope: 'site' });
     });
 
-    it('chat_scope_citations__ac_9 a saved chat in the old slug shape resumes with scope page on its page, else site', () => {
+    it('chat_scope_citations__ac_9 a saved chat in the old slug shape resumes with scope page when the current page has a slug, else site', () => {
         const turns: Turn[] = [{ id: 0, role: 'user', content: 'q' }];
         const old = { slug: 'a', open: false, turns } as never;
         expect(resumeOn(old, 'a')?.scope).toBe('page');
+        // The spec: page whenever the current page has a slug, even another note.
+        expect(resumeOn(old, 'b')?.scope).toBe('page');
+        expect(resumeOn({ slug: undefined, open: false, turns } as never, 'b')?.scope).toBe('page');
         expect(resumeOn(old, undefined)?.scope).toBe('site');
     });
 });

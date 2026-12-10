@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatRequestError, streamChat } from '../chat-api';
+import { chatRequest, ChatRequestError, streamChat } from '../chat-api';
 
 const citations = [{ slug: 'a', title: 'A', url: '/notes/a' }];
 
@@ -8,7 +8,7 @@ function eventStream(...events: [string, unknown][]): Response {
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-async function run(response: Response | (() => Promise<Response>), slug?: string) {
+async function run(response: Response | (() => Promise<Response>), page?: string) {
     const fetchMock = vi.fn(typeof response === 'function' ? response : async () => response);
     vi.stubGlobal('fetch', fetchMock);
     const received: { citations: unknown[]; deltas: string[] } = { citations: [], deltas: [] };
@@ -16,7 +16,7 @@ async function run(response: Response | (() => Promise<Response>), slug?: string
     const result = streamChat({
         apiUrl: 'https://ai.example',
         messages: [{ role: 'user', content: 'hi' }],
-        slug,
+        target: page === undefined ? undefined : chatRequest('page', page),
         signal: new AbortController().signal,
         onCitations: (value) => received.citations.push(value),
         onDelta: (text) => {
@@ -41,7 +41,7 @@ describe('streamChat', () => {
         const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
         expect(String(url)).toBe('https://ai.example/chat');
         expect(init.headers).toMatchObject({ Accept: 'text/event-stream' });
-        expect(JSON.parse(init.body as string)).toEqual({ messages: [{ role: 'user', content: 'hi' }], slug: 'a' });
+        expect(JSON.parse(init.body as string)).toEqual({ messages: [{ role: 'user', content: 'hi' }], scope: 'page', page: 'a' });
     });
 
     it('chat_live_stream__ac_9 reports a status once, between the deltas', async () => {
