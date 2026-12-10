@@ -10,6 +10,9 @@ import { Chat, Turn } from './use-chat';
 // Longer questions are rarely useful here; the Worker's own limit is higher.
 const MAX_QUESTION_LENGTH = 2000;
 
+/** The label for a scope, on the toggle and on each question. */
+const SCOPE_LABEL: Record<Scope, string> = { page: 'This page', site: 'Whole site' };
+
 const PAGE_SUGGESTIONS = ['Summarize this page', 'What are the key takeaways?'];
 const SITE_SUGGESTIONS = ['What does the author work on?', 'Which notes are about Kubernetes?'];
 
@@ -17,7 +20,7 @@ export interface ChatPanelProps {
     chat: Chat;
     /** Whether retrieval is limited to the page being viewed. */
     scopedToPage: boolean;
-    /** The indexed page being viewed, if any; offers the page/site switch. */
+    /** The indexed page being viewed, if any; offers the scope toggle above the input. */
     pageSlug: string | undefined;
     scope: Scope;
     onScopeChange: (scope: Scope) => void;
@@ -51,7 +54,7 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     const submit = (text: string) => {
         if (streaming || text.trim() === '') return;
         pinnedToBottom.current = true;
-        send(text);
+        send(text, scope);
         setDraft('');
     };
 
@@ -84,22 +87,6 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                         <CloseIcon />
                     </button>
                 </div>
-                {pageSlug !== undefined && (
-                    <div className="chat-scope" role="radiogroup" aria-label="Search scope">
-                        {(['page', 'site'] as const).map((value) => (
-                            <button
-                                key={value}
-                                type="button"
-                                role="radio"
-                                aria-checked={scope === value}
-                                className="chat-scope-option"
-                                onClick={() => onScopeChange(value)}
-                            >
-                                {value === 'page' ? 'This page' : 'Whole site'}
-                            </button>
-                        ))}
-                    </div>
-                )}
             </div>
 
             <div className="chat-log" ref={log} onScroll={onScroll} aria-live="polite" aria-busy={streaming}>
@@ -123,12 +110,31 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                         <TurnView
                             key={turn.id}
                             turn={turn}
-                            scopedToPage={scopedToPage}
-                            onRetry={i === turns.length - 1 ? retry : undefined}
+                            scopedToPage={askedScope(turns, i, scopedToPage)}
+                            onRetry={i === turns.length - 1 ? () => retry(scope) : undefined}
                         />
                     ))
                 )}
             </div>
+
+            {pageSlug !== undefined && (
+                <div className="chat-scope-bar">
+                    <div className="chat-scope" role="radiogroup" aria-label="Search scope">
+                        {(['page', 'site'] as const).map((value) => (
+                            <button
+                                key={value}
+                                type="button"
+                                role="radio"
+                                aria-checked={scope === value}
+                                className="chat-scope-option"
+                                onClick={() => onScopeChange(value)}
+                            >
+                                {SCOPE_LABEL[value]}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
 
             <form className="chat-form" onSubmit={onSubmit}>
                 <textarea
@@ -153,9 +159,27 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     );
 }
 
+/**
+ * Whether the turn at `index` was asked about the page: the scope of the
+ * closest question at or before it. A chat saved before scopes has none, and
+ * takes the panel's own `fallback`.
+ */
+function askedScope(turns: Turn[], index: number, fallback: boolean): boolean {
+    for (let i = index; i >= 0; i--) {
+        const turn = turns[i];
+        if (turn.role === 'user' && turn.scope !== undefined) return turn.scope === 'page';
+    }
+    return fallback;
+}
+
 export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
     if (turn.role === 'user') {
-        return <div className="chat-turn chat-turn-user">{turn.content}</div>;
+        return (
+            <div className="chat-turn chat-turn-user">
+                <span>{turn.content}</span>
+                {turn.scope !== undefined && <span className="chat-turn-scope">{SCOPE_LABEL[turn.scope]}</span>}
+            </div>
+        );
     }
 
     return (

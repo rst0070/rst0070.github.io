@@ -1,4 +1,5 @@
 import { readServerSentEvents } from './event-stream';
+import type { Scope } from './page-scope';
 
 // Client for the ai-backend Worker's POST /chat (apps/ai-backend/ARCHITECTURE.md).
 
@@ -25,11 +26,24 @@ export class ChatRequestError extends Error {
     }
 }
 
+/** The scope and page fields of POST /chat. */
+export interface ChatTarget {
+    scope: Scope;
+    page?: string;
+}
+
+/** Builds the ChatTarget once, at the edge: no page, no page scope. */
+export function chatRequest(scope: Scope, page: string | undefined): ChatTarget {
+    const request: ChatTarget = { scope: page === undefined ? 'site' : scope };
+    if (page !== undefined) request.page = page;
+    return request;
+}
+
 export interface StreamChatOptions {
     apiUrl: string;
     messages: ChatMessage[];
-    /** Limits retrieval to one page (a note's slug, or `portfolio`). */
-    slug?: string;
+    /** What the question is limited to, and the page the reader is on (built by chatRequest). */
+    target?: ChatTarget;
     signal: AbortSignal;
     onCitations: (citations: Citation[]) => void;
     onDelta: (text: string) => void;
@@ -48,7 +62,10 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
         response = await fetch(new URL('/chat', options.apiUrl), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-            body: JSON.stringify({ messages: options.messages, ...(options.slug === undefined ? {} : { slug: options.slug }) }),
+            body: JSON.stringify({
+                messages: options.messages,
+                ...options.target,
+            }),
             signal: options.signal,
         });
     } catch (error) {

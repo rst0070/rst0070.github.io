@@ -99,7 +99,7 @@ describe('chat island', () => {
         expect(await panelText(page), 'site-wide chat carries on onto a note page').toContain(ANSWER)
     }, 120_000)
 
-    it('AC-6: a page-scoped chat starts empty on the next page', async () => {
+    it('AC-6: a page-scoped chat carries on to the next page', async () => {
         expect(withApi.built, withApi.log).toBe(true)
         const page = await freshPage()
         await open(page, withApi, `/notes/${NOTE_SLUG}`)
@@ -110,9 +110,8 @@ describe('chat island', () => {
         await follow(page, `a.prev-next-older[href="/notes/${OLDER_SLUG}"]`)
         await showPanel(page)
         const text = await panelText(page)
-        expect(text).not.toContain(ANSWER)
-        expect(text).not.toContain(QUESTION)
-        expect(await page.$$('#chat-panel .chat-turn')).toHaveLength(0)
+        expect(text).toContain(ANSWER)
+        expect(text).toContain(QUESTION)
     }, 120_000)
 
     it('AC-7: with VITE_AI_API_URL unset, no page has a chat widget', async () => {

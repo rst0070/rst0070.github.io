@@ -19,8 +19,7 @@ export function ChatWidget() {
     const [scope, setScope] = useState<Scope>('page');
     // Read once on mount: the page never changes in place.
     const [pageSlug, setPageSlug] = useState<string | undefined>(undefined);
-    const slug = scope === 'page' ? pageSlug : undefined;
-    const chat = useChat(API_URL, slug);
+    const chat = useChat(API_URL, pageSlug);
     const resumed = useRef(false);
 
     // After hydration, so the server HTML (a closed launcher) still matches.
@@ -38,16 +37,10 @@ export function ChatWidget() {
     }, []);
 
     useEffect(() => {
-        if (resumed.current) saveChat({ slug, open, turns: chat.turns });
-    }, [slug, open, chat.turns]);
+        if (resumed.current) saveChat({ scope, open, turns: chat.turns });
+    }, [scope, open, chat.turns]);
 
     if (API_URL === '') return null;
-
-    const changeScope = (next: Scope) => {
-        if (next === scope) return;
-        chat.reset();
-        setScope(next);
-    };
 
     const toggle = () => {
         setOpened(true);
@@ -61,10 +54,10 @@ export function ChatWidget() {
                     <Suspense fallback={<div className="chat-panel" aria-busy="true" />}>
                         <ChatPanel
                             chat={chat}
-                            scopedToPage={slug !== undefined}
+                            scopedToPage={pageSlug !== undefined && scope === 'page'}
                             pageSlug={pageSlug}
-                            scope={slug === undefined ? 'site' : 'page'}
-                            onScopeChange={changeScope}
+                            scope={scope}
+                            onScopeChange={setScope}
                             open={open}
                             onClose={() => setOpen(false)}
                         />

@@ -125,9 +125,19 @@
   cursor: default;
 }
 
+/* Right above the input: it applies to the next message. */
+.chat-scope-bar {
+  padding: 0.5rem 0.75rem 0;
+  border-top: 1px solid var(--chat-border);
+}
+
+.chat-scope-bar + .chat-form {
+  border-top: none;
+  padding-top: 0.4rem;
+}
+
 .chat-scope {
   display: inline-flex;
-  margin-top: 0.5rem;
   border: 1px solid var(--chat-border);
   border-radius: 6px;
   overflow: hidden;
@@ -192,6 +202,14 @@
 .chat-turn {
   line-height: 1.55;
   overflow-wrap: anywhere;
+}
+
+.chat-turn-scope {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  color: var(--chat-muted);
+  text-align: right;
 }
 
 .chat-turn-user {
