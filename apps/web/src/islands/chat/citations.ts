@@ -14,7 +14,17 @@ export function linkCitationMarkers(markdown: string, citations: Citation[]): st
         .join('');
 }
 
-const MARKER = /\[(\d+(?:\s*,\s*\d+)*)\](?!\()|【(\d+(?:\s*,\s*\d+)*)(?:†[^】]*)?】/g;
+export interface RenderedCitations {
+    markdown: string;
+    sources: Citation[];
+    label: 'Sources' | 'Searched';
+}
+
+export function renderCitations(markdown: string, _citations: Citation[], _finished: boolean): RenderedCitations {
+    return { markdown, sources: [], label: 'Sources' };
+}
+
+const MARKER =/\[(\d+(?:\s*,\s*\d+)*)\](?!\()|【(\d+(?:\s*,\s*\d+)*)(?:†[^】]*)?】/g;
 
 function linkMarkersInText(text: string, citations: Citation[]): string {
     return text.replace(MARKER, (marker: string, bracketed?: string, lenticular?: string) => {
