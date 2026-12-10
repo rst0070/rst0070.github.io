@@ -26,9 +26,15 @@ export class ChatRequestError extends Error {
     }
 }
 
-/** The scope and page fields of POST /chat: no page, no page scope. */
-export function chatRequest(scope: Scope, page: string | undefined): { scope: Scope; page?: string } {
-    const request: { scope: Scope; page?: string } = { scope: page === undefined ? 'site' : scope };
+/** The scope and page fields of POST /chat. */
+export interface ChatTarget {
+    scope: Scope;
+    page?: string;
+}
+
+/** Builds the ChatTarget once, at the edge: no page, no page scope. */
+export function chatRequest(scope: Scope, page: string | undefined): ChatTarget {
+    const request: ChatTarget = { scope: page === undefined ? 'site' : scope };
     if (page !== undefined) request.page = page;
     return request;
 }
@@ -36,9 +42,8 @@ export function chatRequest(scope: Scope, page: string | undefined): { scope: Sc
 export interface StreamChatOptions {
     apiUrl: string;
     messages: ChatMessage[];
-    /** What the question is limited to, and the page the reader is on (see chatRequest). */
-    scope?: Scope;
-    page?: string;
+    /** What the question is limited to, and the page the reader is on (built by chatRequest). */
+    target?: ChatTarget;
     /** The field before scopes existed; the Worker ignores it. */
     slug?: string;
     signal: AbortSignal;
@@ -61,7 +66,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
             body: JSON.stringify({
                 messages: options.messages,
-                ...(options.scope === undefined ? {} : chatRequest(options.scope, options.page)),
+                ...options.target,
                 ...(options.slug === undefined ? {} : { slug: options.slug }),
             }),
             signal: options.signal,

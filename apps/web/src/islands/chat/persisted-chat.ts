@@ -45,6 +45,7 @@ export function resumeOn(saved: PersistedChat | null, pageSlug: string | undefin
     if (saved === null || saved.turns.length === 0) return null;
     // A chat saved before scopes carries `slug`: it was about that page, or the whole site.
     const old = saved as { slug?: string };
-    const scope: Scope = 'scope' in saved ? saved.scope : old.slug !== undefined && old.slug === pageSlug ? 'page' : 'site';
+    const stored = (saved as { scope?: unknown }).scope;
+    const scope: Scope = stored === 'page' || stored === 'site' ? stored : old.slug !== undefined && old.slug === pageSlug ? 'page' : 'site';
     return { scope, turns: saved.turns, open: saved.open };
 }

@@ -10,6 +10,9 @@ import { Chat, Turn } from './use-chat';
 // Longer questions are rarely useful here; the Worker's own limit is higher.
 const MAX_QUESTION_LENGTH = 2000;
 
+/** The label for a scope, on the toggle and on each question. */
+const SCOPE_LABEL: Record<Scope, string> = { page: 'This page', site: 'Whole site' };
+
 const PAGE_SUGGESTIONS = ['Summarize this page', 'What are the key takeaways?'];
 const SITE_SUGGESTIONS = ['What does the author work on?', 'Which notes are about Kubernetes?'];
 
@@ -107,7 +110,7 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                         <TurnView
                             key={turn.id}
                             turn={turn}
-                            scopedToPage={scopedToPage}
+                            scopedToPage={askedScope(turns, i, scopedToPage)}
                             onRetry={i === turns.length - 1 ? () => retry(scope) : undefined}
                         />
                     ))
@@ -126,7 +129,7 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
                                 className="chat-scope-option"
                                 onClick={() => onScopeChange(value)}
                             >
-                                {value === 'page' ? 'This page' : 'Whole site'}
+                                {SCOPE_LABEL[value]}
                             </button>
                         ))}
                     </div>
@@ -156,12 +159,25 @@ export function ChatPanel({ chat, scopedToPage, pageSlug, scope, onScopeChange, 
     );
 }
 
+/**
+ * Whether the turn at `index` was asked about the page: the scope of the
+ * closest question at or before it. A chat saved before scopes has none, and
+ * takes the panel's own `fallback`.
+ */
+function askedScope(turns: Turn[], index: number, fallback: boolean): boolean {
+    for (let i = index; i >= 0; i--) {
+        const turn = turns[i];
+        if (turn.role === 'user' && turn.scope !== undefined) return turn.scope === 'page';
+    }
+    return fallback;
+}
+
 export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedToPage: boolean; onRetry?: () => void }) {
     if (turn.role === 'user') {
         return (
             <div className="chat-turn chat-turn-user">
                 <span>{turn.content}</span>
-                {turn.scope !== undefined && <span className="chat-turn-scope">{turn.scope === 'page' ? 'This page' : 'Whole site'}</span>}
+                {turn.scope !== undefined && <span className="chat-turn-scope">{SCOPE_LABEL[turn.scope]}</span>}
             </div>
         );
     }

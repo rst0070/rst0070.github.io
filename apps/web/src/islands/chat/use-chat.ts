@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { chatRequest, ChatMessage, ChatRequestError, Citation, streamChat } from './chat-api';
+import { chatRequest, ChatMessage, ChatTarget, ChatRequestError, Citation, streamChat } from './chat-api';
 import type { Scope } from './page-scope';
 
 export type Turn =
@@ -16,10 +16,10 @@ export type Turn =
         errorCode?: string;
     };
 
-/** The scope and page a request carries: the scope the last question was sent with, else the toggle. */
-export function requestFor(history: Turn[], page: string | undefined, toggle: Scope): { scope: Scope; page?: string } {
+/** The scope and page a request carries: the scope the last question was sent with, else `legacyScope` (a question saved before scopes). */
+export function requestFor(history: Turn[], page: string | undefined, legacyScope: Scope): ChatTarget {
     const asked = history.findLast((turn) => turn.role === 'user')?.scope;
-    return chatRequest(asked ?? toggle, page);
+    return chatRequest(asked ?? legacyScope, page);
 }
 
 export type AssistantTurn = Extract<Turn, { role: 'assistant' }>;
@@ -55,7 +55,7 @@ export function useChat(apiUrl: string, page: string | undefined): Chat {
         });
     }, []);
 
-    const run = useCallback(async (history: Turn[], toggle: Scope) => {
+    const run = useCallback(async (history: Turn[], legacyScope: Scope) => {
         controller.current?.abort();
         const current = new AbortController();
         controller.current = current;
@@ -67,7 +67,7 @@ export function useChat(apiUrl: string, page: string | undefined): Chat {
             await streamChat({
                 apiUrl,
                 messages: toMessages(history),
-                ...requestFor(history, page, toggle),
+                target: requestFor(history, page, legacyScope),
                 signal: current.signal,
                 onCitations: (citations) => updateLast(() => ({ citations })),
                 onDelta: (text) => updateLast((last) => applyDelta(last, text)),
@@ -95,10 +95,10 @@ export function useChat(apiUrl: string, page: string | undefined): Chat {
     }, [run, turns, page]);
 
     /** Asks the last question again with the scope it had, replacing its failed or stopped answer. */
-    const retry = useCallback((toggle: Scope) => {
+    const retry = useCallback((legacyScope: Scope) => {
         const history = settled(turns);
         if (history.at(-1)?.role === 'assistant') history.pop();
-        if (history.at(-1)?.role === 'user') void run(history, toggle);
+        if (history.at(-1)?.role === 'user') void run(history, legacyScope);
     }, [run, turns]);
 
     const stop = useCallback(() => controller.current?.abort(), []);
@@ -128,8 +128,8 @@ export interface Chat {
     /** An answer is being generated. */
     streaming: boolean;
     send: (text: string, scope: Scope) => void;
-    /** `toggle` applies only to a question saved before scopes existed. */
-    retry: (toggle: Scope) => void;
+    /** `legacyScope` applies only to a question saved before scopes existed. */
+    retry: (legacyScope: Scope) => void;
     stop: () => void;
     reset: () => void;
     restore: (turns: Turn[]) => void;
