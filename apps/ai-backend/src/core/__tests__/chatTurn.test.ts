@@ -4,7 +4,7 @@ import { ModelError } from '../error/model'
 import { ChatUsecase } from '../usecase/chat'
 import { FakeCatalog, ScriptedLlm, call, text, textThenCall } from './chat/fakes'
 
-const ask = { messages: [{ role: 'user' as const, content: 'what is in the notes?' }] }
+const ask = { messages: [{ role: 'user' as const, content: 'what is in the notes?' }], scope: 'site' as const }
 const toolMessages = (llm: ScriptedLlm) => llm.calls.at(-1)?.messages.filter((m) => m.role === 'tool') ?? []
 
 describe('chat turn details', () => {

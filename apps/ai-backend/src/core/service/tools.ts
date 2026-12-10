@@ -5,7 +5,7 @@ import { ContentCatalog } from '../port/contentCatalog'
 import { ChatPolicy } from '../config'
 import { estimateTokens } from './tokens'
 import { CitationLog } from './citationLog'
-import { formatSections } from './prompt'
+import { cutNote, formatSections } from './prompt'
 
 export const TOOLS: ToolSpec[] = [
     {
@@ -36,16 +36,17 @@ export const TOOLS: ToolSpec[] = [
  * sections that fit `maxToolResultTokens` are shown and join `log`; the
  * headings of the rest are listed, so the model can `read` them.
  */
-export function runTool(call: ToolCall, catalog: ContentCatalog, log: CitationLog, policy: Pick<ChatPolicy, 'topK' | 'maxToolResultTokens'>): string {
+export function runTool(call: ToolCall, catalog: ContentCatalog, log: CitationLog, policy: Pick<ChatPolicy, 'topK' | 'maxToolResultTokens'>, pinnedPage?: string): string {
     const args = (typeof call.arguments === 'object' && call.arguments !== null ? call.arguments : {}) as Record<string, unknown>
     const optional = (value: unknown) => typeof value === 'string' && value !== '' ? value : undefined
     let sections: Section[]
     try {
         if (call.name === 'search') {
             if (typeof args.query !== 'string') return 'Error: `query` must be a string'
-            sections = catalog.search(args.query, { slug: optional(args.slug), limit: policy.topK })
+            sections = catalog.search(args.query, { slug: pinnedPage ?? optional(args.slug), limit: policy.topK })
         } else if (call.name === 'read') {
             if (typeof args.slug !== 'string') return 'Error: `slug` must be a string'
+            if (pinnedPage !== undefined && args.slug !== pinnedPage) return `Error: out-of-scope, only "${pinnedPage}" can be read`
             sections = catalog.read(args.slug, optional(args.heading))
         } else {
             return `Error: unknown tool "${call.name}"`
@@ -54,10 +55,14 @@ export function runTool(call: ToolCall, catalog: ContentCatalog, log: CitationLo
         if (error instanceof CatalogError) return `Error: ${error.code}`
         throw error
     }
-    let tokens = 0
-    const shown = sections.filter((section, i) => (tokens += estimateTokens(section.text)) <= policy.maxToolResultTokens || i === 0)
-    const cut = sections.slice(shown.length)
+    const { shown, cut } = fitSections(sections, policy.maxToolResultTokens)
     log.add(shown)
-    const note = cut.length === 0 ? '' : `\n\n(Cut to fit. Not shown, read by heading: ${cut.map((s) => `${s.slug} > ${s.heading}`).join(' | ')})`
-    return formatSections(shown, (slug) => log.number(slug)) + note
+    return formatSections(shown, (slug) => log.number(slug)) + cutNote(cut)
+}
+
+/** The leading sections that fit `maxTokens` (the first always), and `slug > heading` of the rest. */
+export function fitSections(sections: Section[], maxTokens: number): { shown: Section[], cut: string[] } {
+    let tokens = 0
+    const shown = sections.filter((section, i) => (tokens += estimateTokens(section.text)) <= maxTokens || i === 0)
+    return { shown, cut: sections.slice(shown.length).map((s) => `${s.slug} > ${s.heading}`) }
 }

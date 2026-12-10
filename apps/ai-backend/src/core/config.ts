@@ -17,6 +17,8 @@ export interface ChatPolicy {
     maxToolCallsPerRound: number
     /** Estimated tokens of text in one tool result. */
     maxToolResultTokens: number
+    /** Estimated tokens of a page placed in context in page scope; sections that do not fit are listed by heading. */
+    maxPageContextTokens: number
 }
 
 export const CHAT_POLICY: ChatPolicy = {
@@ -30,6 +32,7 @@ export const CHAT_POLICY: ChatPolicy = {
     maxToolRounds: 3,
     maxToolCallsPerRound: 3,
     maxToolResultTokens: 2000,
+    maxPageContextTokens: 4000,
 }
 
 export interface LlmPreset {

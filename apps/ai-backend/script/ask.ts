@@ -7,14 +7,15 @@
 // AI_BACKEND_URL defaults to a local server (http://localhost:8080).
 //
 // A question file is a JSON array of conversations:
-//   [{ "name": "...", "slug": "optional note slug", "turns": ["question", "follow-up", ...] }]
+//   [{ "name": "...", "page": "optional page slug", "scope": "page or site, default site", "turns": ["question", "follow-up", ...] }]
 
 import { readFileSync } from 'node:fs'
-import { ChatReply, Message } from '../src/core/entity/chat'
+import { ChatReply, ChatScope, Message, isChatScope } from '../src/core/entity/chat'
 
 interface Conversation {
     name: string
-    slug?: string
+    page?: string
+    scope?: ChatScope
     turns: string[]
 }
 
@@ -25,7 +26,7 @@ async function main(): Promise<void> {
     const conversations = parseConversations(JSON.parse(readFileSync(file, 'utf-8')))
 
     for (const conversation of conversations) {
-        console.log(`## ${conversation.name}${conversation.slug === undefined ? '' : ` (slug: ${conversation.slug})`}\n`)
+        console.log(`## ${conversation.name}${conversation.page === undefined ? '' : ` (${conversation.scope ?? 'site'}, page: ${conversation.page})`}\n`)
         const messages: Message[] = []
         for (const turn of conversation.turns) {
             messages.push({ role: 'user', content: turn })
@@ -35,7 +36,7 @@ async function main(): Promise<void> {
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ messages, ...(conversation.slug === undefined ? {} : { slug: conversation.slug }) }),
+                body: JSON.stringify({ messages, ...(conversation.page === undefined ? {} : { page: conversation.page }), ...(conversation.scope === undefined ? {} : { scope: conversation.scope }) }),
             })
             const seconds = ((Date.now() - started) / 1000).toFixed(1)
             if (!response.ok) {
@@ -55,10 +56,11 @@ async function main(): Promise<void> {
 function parseConversations(value: unknown): Conversation[] {
     const valid = Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null
         && typeof item.name === 'string'
-        && (item.slug === undefined || typeof item.slug === 'string')
+        && (item.page === undefined || typeof item.page === 'string')
+        && (item.scope === undefined || isChatScope(item.scope))
         && Array.isArray(item.turns) && item.turns.length > 0
         && item.turns.every((turn: unknown) => typeof turn === 'string'))
-    if (!valid) throw new Error('Question file must be [{ name, slug?, turns: string[] }]')
+    if (!valid) throw new Error('Question file must be [{ name, page?, scope?, turns: string[] }]')
     return value as Conversation[]
 }
 

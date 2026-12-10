@@ -8,7 +8,8 @@
     },
     {
         "name": "Note-scoped, Korean",
-        "slug": "26-04-28-utilize-slm",
+        "page": "26-04-28-utilize-slm",
+        "scope": "page",
         "turns": [
             "이 글의 핵심 내용을 요약해줘"
         ]

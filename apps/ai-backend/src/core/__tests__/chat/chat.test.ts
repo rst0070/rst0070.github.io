@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ChatUsecase } from '../../usecase/chat'
 import { FakeCatalog, ScriptedLlm, call, text } from './fakes'
 
-const ask = { messages: [{ role: 'user' as const, content: 'what is in the notes?' }] }
+const ask = { messages: [{ role: 'user' as const, content: 'what is in the notes?' }], scope: 'site' as const }
 
 describe('agentic ChatUsecase', () => {
     it('blog_ai_backend_onprem__ac_4_three_tool_rounds_then_a_tool_free_answer', async () => {
@@ -38,13 +38,13 @@ describe('agentic ChatUsecase', () => {
         expect(stream.citations.map((c) => c.slug)).toEqual(['a', 'b'])
     })
 
-    it('blog_ai_backend_onprem__ac_7_slug_scopes_the_pre_search_and_names_the_page', async () => {
+    it('blog_ai_backend_onprem__ac_7_site_scope_pre_searches_the_whole_site_and_names_the_page', async () => {
         const catalog = new FakeCatalog()
         const llm = new ScriptedLlm((i) => i === 0 ? call('c0', 'search', { query: 'beta' }) : text('answer'))
 
-        await new ChatUsecase(catalog, llm).reply({ ...ask, slug: 'a' })
+        await new ChatUsecase(catalog, llm).reply({ ...ask, page: 'a' })
 
-        expect(catalog.searches.map((s) => s.slug)).toEqual(['a', undefined])
+        expect(catalog.searches.map((s) => s.slug)).toEqual([undefined, undefined])
         const system = llm.calls[0]?.messages[0]
         expect(system?.content).toContain('The reader is on the page "Note A" (/notes/a)')
         expect(llm.calls[1]?.messages.at(-1)?.content).toContain('beta text')

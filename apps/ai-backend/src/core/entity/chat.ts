@@ -6,10 +6,19 @@ export interface Message {
     content: string
 }
 
+export const CHAT_SCOPES = ['page', 'site'] as const
+export type ChatScope = typeof CHAT_SCOPES[number]
+
+export function isChatScope(value: unknown): value is ChatScope {
+    return CHAT_SCOPES.some((scope) => scope === value)
+}
+
 export interface ChatInput {
     messages: Message[]
-    /** Set on a note page: retrieval is limited to that note. */
-    slug?: string
+    /** 'page' answers only from `page`; 'site' answers from the whole site. */
+    scope: ChatScope
+    /** The page the reader is on. Required when scope is 'page'. */
+    page?: string
 }
 
 export interface Citation {
