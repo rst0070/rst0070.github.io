@@ -200,15 +200,17 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
                     {errorMessage(turn.errorCode ?? 'unknown', scopedToPage)}
                 </p>
             )}
-            {label === 'Searched' && sources.length > 0 && turn.status !== 'error' && <p className="chat-status">Searched</p>}
             {sources.length > 0 && turn.status !== 'error' && (
-                <ol className="chat-sources" aria-label={label}>
-                    {sources.map((citation) => (
-                        <li key={citation.slug}>
-                            <a href={citation.url}>{citation.title}</a>
-                        </li>
-                    ))}
-                </ol>
+                <>
+                    {label === 'Searched' && <p className="chat-status">Searched</p>}
+                    <ol className="chat-sources" aria-label={label}>
+                        {sources.map((citation) => (
+                            <li key={citation.slug}>
+                                <a href={citation.url}>{citation.title}</a>
+                            </li>
+                        ))}
+                    </ol>
+                </>
             )}
             {onRetry !== undefined && (turn.status === 'error' || turn.status === 'stopped') && (
                 <button type="button" className="chat-text-button" onClick={onRetry}>Try again</button>
