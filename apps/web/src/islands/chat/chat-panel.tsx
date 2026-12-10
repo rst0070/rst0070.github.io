@@ -1,7 +1,7 @@
 import { FormEvent, KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { linkCitationMarkers } from './citations';
+import { renderCitations } from './citations';
 import { errorMessage } from './error-message';
 import { CloseIcon } from './icons';
 import { Scope } from './page-scope';
@@ -182,12 +182,14 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
         );
     }
 
+    const { markdown, sources, label } = renderCitations(turn.content, turn.citations, turn.status === 'done');
+
     return (
         <div className="chat-turn chat-turn-assistant">
             {turn.content !== '' && (
                 <div className="chat-markdown">
                     <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-                        {linkCitationMarkers(turn.content, turn.citations)}
+                        {markdown}
                     </ReactMarkdown>
                 </div>
             )}
@@ -198,9 +200,10 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
                     {errorMessage(turn.errorCode ?? 'unknown', scopedToPage)}
                 </p>
             )}
-            {turn.citations.length > 0 && turn.status !== 'error' && (
-                <ol className="chat-sources" aria-label="Sources">
-                    {turn.citations.map((citation) => (
+            {label === 'Searched' && sources.length > 0 && turn.status !== 'error' && <p className="chat-status">Searched</p>}
+            {sources.length > 0 && turn.status !== 'error' && (
+                <ol className="chat-sources" aria-label={label}>
+                    {sources.map((citation) => (
                         <li key={citation.slug}>
                             <a href={citation.url}>{citation.title}</a>
                         </li>
@@ -217,8 +220,8 @@ export function TurnView({ turn, scopedToPage, onRetry }: { turn: Turn; scopedTo
 // Links in answers: site pages open in this tab (a site-wide chat carries
 // over, see persisted-chat.ts), anything else in a new tab.
 const MARKDOWN_COMPONENTS: Components = {
-    a: ({ href, children }) => {
-        if (href?.startsWith('/') && !href.startsWith('//')) return <a href={href}>{children}</a>;
-        return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    a: ({ href, title, children }) => {
+        if (href?.startsWith('/') && !href.startsWith('//')) return <a href={href} title={title}>{children}</a>;
+        return <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
     },
 };
