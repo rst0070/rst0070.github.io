@@ -12,7 +12,7 @@
   "dependencies": {
     "@rst0070/content": "workspace:*",
     "@tailwindcss/postcss": "4.0.17",
-    "postcss": "8.5.12",
+    "postcss": "8.5.23",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-markdown": "10.1.0",
