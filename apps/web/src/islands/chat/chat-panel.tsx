@@ -7,7 +7,7 @@ import { CloseIcon } from './icons';
 import { Scope } from './page-scope';
 import { Chat, Turn } from './use-chat';
 
-// Longer questions are rarely useful here; the Worker's own limit is higher.
+// Longer questions are rarely useful here; the server's own limit is higher.
 const MAX_QUESTION_LENGTH = 2000;
 
 /** The label for a scope, on the toggle and on each question. */

@@ -11,7 +11,7 @@ export interface RenderedCitations {
 
 /**
  * Turns source markers in an answer into Markdown links to the cited page.
- * The Worker numbers sources so that `[n]` is `citations[n - 1]`; the reader
+ * The server numbers sources so that `[n]` is `citations[n - 1]`; the reader
  * sees them renumbered by first use, and only cited sources are listed.
  * Handles `[1]`, `[1, 2]`, `[Source 1]` and the `【1†source】` form gpt-oss
  * sometimes uses. Numbers with no citation are removed. Code spans and fenced

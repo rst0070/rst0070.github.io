@@ -1,9 +1,9 @@
 # ai-backend architecture
 
 A Node server that answers chats about the site's content. There is no vector
-index: the model searches and reads the published notes through tools, on an
-OpenAI-compatible model server (llama-swap) in the home k3s cluster. Plan and
-history: #20 (feature), #26 (this package), #52 (the move off Cloudflare).
+index: the model searches and reads the published notes through tools, on any
+OpenAI-compatible model server (`LLM_BASE_URL`). Plan and history: #20
+(feature), #26 (this package), #52 (the move off Cloudflare).
 
 Keep this document current when layers, rules or contracts change.
 
@@ -31,13 +31,13 @@ Anything else is 404 (`/admin/reindex*` is gone), a wrong method 405.
   The response is committed by its first write (ping, status or citations). A turn refused before that (bad request, `ChatError`, a model refusing the call) is an ordinary JSON error. A client that disconnects aborts the model call.
 - **CORS.** `/chat` answers preflights and adds `Access-Control-Allow-Origin` (errors included) for origins in `ALLOWED_ORIGINS`. It is not access control: non-browser clients ignore it.
 - **Rate limit.** `/chat` allows 5 requests a minute per `CF-Connecting-IP` (`unknown` when absent), counted in process, before reading the body. Over that: 429 `too-many-requests`.
-  - **Network exposure.** The header is only trustworthy because Cloudflare overwrites it. The pod must be reachable only through the Cloudflare tunnel and the ingress behind it. A caller that reaches the pod directly (another pod, a port-forward, an ingress host outside the tunnel) can send a new value on every request and is never limited. Restricting that exposure is deployment (vm-deploy-tool), not this package.
+  - **Network exposure.** The header is only trustworthy because Cloudflare overwrites it. The pod must be reachable only through the Cloudflare tunnel and the ingress behind it. A caller that reaches the pod directly (another pod, a port-forward, an ingress host outside the tunnel) can send a new value on every request and is never limited. Restricting that exposure belongs to the deployment, not this package.
 - **Body size.** A `/chat` body is at most 512 KiB (`MAX_BODY_BYTES` in `route/chat.ts`, the only limit). The Node adapter buffers at most that plus one byte and the route answers 413 `body-too-large` with CORS headers. A failure of the adapter itself (a request that `Request` refuses) is a 500 without CORS.
 - **Client disconnect.** The request's `signal` aborts when the client goes away, which cancels the model call. On the JSON path nothing is answered or logged as a model failure (the 499 is never read).
 - Errors are `{ error: code }` with these statuses:
   - Request shape: 400.
   - `ChatError`: 400, except `no-source`, which is 404 (page scope with a page the catalog does not hold).
-  - `ModelError`: `rate-limited` is 429 (llama-swap 429), `unknown` is 502 (unreachable, 5xx, a bad stream). `quota-exhausted` is never produced.
+  - `ModelError`: `rate-limited` is 429 (the model server's 429), `unknown` is 502 (unreachable, 5xx, a bad stream). `quota-exhausted` is never produced.
   - Not ready: 503 `not-ready`. Rate limit: 429. Unknown path: 404. Wrong method: 405. Anything else: 500.
 
 ## Process lifecycle
@@ -54,8 +54,10 @@ Read by `server.ts` from the environment (`runtimeConfig.ts`).
 | `PORT` | listen port | `8080` |
 | `ALLOWED_ORIGINS` | comma-separated CORS origins | `https://rst0070.github.io` |
 | `LLM_BASE_URL` | OpenAI-compatible base, an http(s) URL without `/v1` (trailing slashes are stripped, a trailing `/v1` fails startup) | required |
-| `LLM_MODEL` | model name sent to llama-swap | `gemma-4-26b-a4b-qat-gguf` |
-| `LLM_API_KEY` | bearer key for llama-swap (secret) | required |
+| `LLM_MODEL` | model name sent to the model server | `gemma-4-26b-a4b-qat-gguf` |
+| `LLM_API_KEY` | bearer key for the model server (secret) | required |
+| `LLM_MAX_TOKENS` | most tokens one reply may generate, reasoning included | `LLM_PRESETS.chat.maxTokens` (1536) |
+| `LLM_REASONING_BUDGET` | most of those the model may spend reasoning (`thinking_budget_tokens`), below `LLM_MAX_TOKENS` | `LLM_PRESETS.chat.reasoningBudget` (512) |
 | `CONTENT_URL` | the site's `content.json` | `https://rst0070.github.io/ai/content.json` |
 | `CONTENT_REFRESH_SECONDS` | catalog refresh period | `300` |
 
@@ -71,7 +73,7 @@ http/             routing, CORS, rate limit, parsing, event streams, Node adapte
   ↓ usecase instances, received as deps
 core/             entity, port, usecase, service, error, config (pure)
   ↓ interfaces (core/port)
-adapter/          LlmPort over llama-swap, ContentCatalog over the site's content.json
+adapter/          LlmPort over an OpenAI-compatible server, ContentCatalog over the site's content.json
 ```
 
 ```
@@ -135,11 +137,12 @@ Enforcement:
 Every run, from `apps/ai-backend`:
 
 ```sh
-LLM_BASE_URL=http://<gpu-host>:8000 LLM_API_KEY=... pnpm dev   # tsx watch; also reads .env if present
+LLM_BASE_URL=http://<model-host> LLM_API_KEY=... pnpm dev       # tsx watch; also reads .env if present
 pnpm ask script/questions.example.json                          # run conversations against /chat (AI_BACKEND_URL, default http://localhost:8080)
 ```
 
-To try the site's chat widget against it, run the site with the server's URL
+To try the site's chat widget against it, start the server with
+`ALLOWED_ORIGINS=http://localhost:3000` and run the site with the server's URL
 (the widget is not rendered without it):
 
 ```sh

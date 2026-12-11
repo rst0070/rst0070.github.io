@@ -130,7 +130,7 @@ export function contextWindow(messages: Message[], size: number): Message[] {
 }
 
 /**
- * Text embedded to retrieve sources: the window's user messages, newest
+ * Text used to pre-search the catalog: the window's user messages, newest
  * first, so truncation drops the oldest text and never the current question.
  * Assistant messages are left out: they are long, model-written, and pull
  * retrieval back to the previous sources.

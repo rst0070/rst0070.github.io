@@ -1,7 +1,7 @@
 import { readServerSentEvents } from './event-stream';
 import type { Scope } from './page-scope';
 
-// Client for the ai-backend Worker's POST /chat (apps/ai-backend/ARCHITECTURE.md).
+// Client for the ai-backend server's POST /chat (apps/ai-backend/ARCHITECTURE.md).
 
 export interface ChatMessage {
     role: 'user' | 'assistant';
@@ -15,7 +15,7 @@ export interface Citation {
 }
 
 /**
- * A turn that failed. `code` is the Worker's error code (`no-source`,
+ * A turn that failed. `code` is the server's error code (`no-source`,
  * `too-many-requests`, `quota-exhausted`, ...), or `network` / `interrupted`
  * for failures on the way.
  */
@@ -97,7 +97,7 @@ async function errorCode(response: Response): Promise<string> {
         const body = (await response.json()) as { error?: unknown };
         if (typeof body.error === 'string') return body.error;
     } catch {
-        // Not a JSON error from the Worker (a proxy or platform error page).
+        // Not a JSON error from the server (a proxy or platform error page).
     }
     return `http-${response.status}`;
 }

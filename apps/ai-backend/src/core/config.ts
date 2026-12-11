@@ -7,7 +7,7 @@ export interface ChatPolicy {
     topK: number
     /** Characters per message, user or assistant. */
     maxMessageLength: number
-    /** Characters in the text embedded for retrieval. */
+    /** Characters in the text used to pre-search the catalog. */
     maxRetrievalQueryLength: number
     /** Estimated tokens of text in one catalog section, so a tool result cannot fill the context. */
     maxSectionTokens: number

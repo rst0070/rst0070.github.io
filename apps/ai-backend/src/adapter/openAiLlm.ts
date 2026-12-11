@@ -4,7 +4,7 @@ import { LlmPort } from '../core/port/llm'
 import { sseData } from './sse'
 
 /**
- * Chat Completions over llama-swap. Answer text streams live in every round, tools
+ * OpenAI-compatible Chat Completions. Answer text streams live in every round, tools
  * offered or not; tool calls are assembled as their pieces arrive and handed over
  * when the round ends. Text after the first tool call piece is dropped. Every
  * exit cancels the body.

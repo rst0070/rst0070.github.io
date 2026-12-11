@@ -5,7 +5,7 @@ import { loadChat, resumeOn, saveChat } from './persisted-chat';
 import { useChat } from './use-chat';
 import './chat.css';
 
-// The Worker's URL, inlined at build time. Unset (a local build without
+// The chat server's URL, inlined at build time. Unset (a local build without
 // .env.local, for example), the widget is not rendered at all.
 export const API_URL = import.meta.env.VITE_AI_API_URL ?? '';
 

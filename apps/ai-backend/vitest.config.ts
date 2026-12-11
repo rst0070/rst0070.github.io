@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 
-// Plain Node: core tests use fakes, and adapter/repository/container tests fake
-// the AI and Vectorize bindings, so no workerd pool is needed.
+// Plain Node: core tests use fakes, and adapter and container tests run
+// against a local stub of the model server.
 export default defineConfig({
     test: {
         environment: 'node',

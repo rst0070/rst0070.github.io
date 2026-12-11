@@ -2,7 +2,7 @@
 
 Forking this repo gives you the site and the assistant. This page is the path from fork
 to a running copy, and the list of every place my name is hardcoded. Budget an hour; the
-Cloudflare and GitHub setup is most of it.
+model endpoint and the server's deployment are most of it.
 
 ## 1. Fork and rename
 
@@ -17,39 +17,45 @@ cd <user>.github.io
 corepack enable && pnpm install
 ```
 
-## 2. Create the Cloudflare resources
+## 2. Have a model endpoint
 
-Both Workers AI and Vectorize are on the Free plan. Create the metadata index before
-inserting anything, or the vectors will not be filterable by page.
+The server needs one OpenAI-compatible Chat Completions endpoint that streams and supports
+tool calling. It sends `Authorization: Bearer <LLM_API_KEY>` and the model name in
+`LLM_MODEL`. A hosted API works as well as a self-hosted one. There is no embedding model
+and no index to create.
+
+`LLM_BASE_URL` is the base without `/v1` (the server appends `/v1/chat/completions`). Check
+it before going further:
 
 ```sh
-cd apps/ai-backend
-pnpm exec wrangler login
-pnpm exec wrangler vectorize create <index-name> --dimensions=1024 --metric=cosine
-pnpm exec wrangler vectorize create-metadata-index <index-name> --propertyName=slug --type=string
+curl -sS <base-url>/v1/chat/completions -H "Authorization: Bearer <key>" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"<model>","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-`1024` is the dimension of `@cf/baai/bge-m3`. Pick another embedding model and the number
-changes with it.
+The prompts and reply caps are tuned for a mid-size open model. `llm.maxTokens` and
+`llm.reasoningBudget` in the chart are the knobs if yours reasons more or less.
 
 ## 3. Replace the identity
 
 Each block is the current value and what to change. Search for `rst0070`, `Wonbin` and
 `kwb0711` afterwards to catch anything this list misses.
 
-The Worker's name, its index, and which site may call it:
+Which site may call the server, and where it reads the content from:
 
 ```diff
- # apps/ai-backend/wrangler.jsonc
--    "name": "rst0070-ai-backend",
-+    "name": "<user>-ai-backend",
- ...
--            "index_name": "rst0070-content",
-+            "index_name": "<index-name>",
- ...
--        "ALLOWED_ORIGINS": "https://rst0070.github.io"
-+        "ALLOWED_ORIGINS": "https://<user>.github.io"
+ # deploy/helm/blog-ai-backend/values.yaml
+ content:
+-  url: https://rst0070.github.io/ai/content.json
++  url: https://<user>.github.io/ai/content.json
+ allowedOrigins:
+-  - https://rst0070.github.io
++  - https://<user>.github.io
 ```
+
+The same defaults live in `apps/ai-backend/src/runtimeConfig.ts` (`CONTENT_URL`,
+`ALLOWED_ORIGINS`) for runs outside the chart. The chart's image and chart repository
+(`ghcr.io/rst0070/...`) are in `values.yaml` and in `.github/workflows/ai-backend.yaml`.
 
 What the model is told it is answering about:
 
@@ -107,7 +113,7 @@ constants at the top of the file, and the download name:
 +              download="<Name>-Portfolio.pdf"
 ```
 
-The PDF footer and the Worker URL the site falls back to when no variable is set:
+The PDF footer and the server URL the site falls back to when no variable is set:
 
 ```diff
  # apps/web/scripts/generate-pdf.mjs
@@ -153,69 +159,70 @@ And the content itself:
 
 `LICENSE` covers the code. Add your own notice for your content.
 
-## 4. Set the Worker's secret
-
-The Worker reads `REINDEX_SECRET` to authorize `/admin/reindex`. Deployed, it comes from
-Cloudflare, not from the repo:
-
-```sh
-cd apps/ai-backend
-pnpm exec wrangler secret put REINDEX_SECRET      # paste a long random string
-cp .dev.vars.example .dev.vars                     # and put the same string there for local runs
-```
-
-## 5. Wire GitHub
-
-The Worker workflow deploys from a `cloudflare` environment. Create it under
-Settings → Environments, restricted to `main`, and add:
+## 4. Wire GitHub
 
 | Kind | Name | Value |
 |---|---|---|
-| Environment secret | `CLOUDFLARE_API_TOKEN` | An API token with the "Edit Cloudflare Workers" template, plus Vectorize and Workers AI access |
-| Environment secret | `REINDEX_SECRET` | The same string as in step 4 |
-| Repository variable | `CLOUDFLARE_ACCOUNT_ID` | From the Workers overview page |
-| Repository variable | `AI_BACKEND_URL` | `https://<user>-ai-backend.<subdomain>.workers.dev`, shown after the first deploy |
-
-`AI_BACKEND_URL` does double duty: the index job posts to it, and the site build inlines it
-into the widget as `VITE_AI_API_URL`.
+| Repository variable | `AI_BACKEND_URL` | The server's public URL, e.g. `https://ai.<your-domain>`. The site build inlines it into the widget as `VITE_AI_API_URL` |
 
 Then Settings → Pages → Source: **GitHub Actions**. The Pages workflow uploads its own
-artifact and needs no branch.
+artifact and needs no branch. Publishing the image and chart to GHCR uses the workflow's
+own `GITHUB_TOKEN`; nothing else is needed.
 
-## 6. First deploy
+## 5. Release the server
 
-The Worker has to exist before the index can be filled, and `AI_BACKEND_URL` is only known
-after the Worker exists. So the first run is two pushes, or one push and one manual run:
+A tag is the release. It publishes `ghcr.io/<user>/blog-ai-backend:<version>` and the chart
+`oci://ghcr.io/<user>/charts/blog-ai-backend:<version>` (see
+[ARCHITECTURE.md](../apps/ai-backend/ARCHITECTURE.md#releasing)):
+
+```sh
+git tag blog-ai-backend/v0.1.0
+git push origin blog-ai-backend/v0.1.0
+```
+
+## 6. Deploy it
+
+Any Kubernetes cluster that can reach the model endpoint will do. The key goes in a Secret,
+the rest in values:
+
+```sh
+kubectl create secret generic blog-ai-backend --from-literal=LLM_API_KEY=<key>
+helm install blog-ai-backend oci://ghcr.io/<user>/charts/blog-ai-backend --version 0.1.0 \
+  --set llm.baseUrl=<base-url> --set llm.model=<model> \
+  --set ingress.enabled=true --set ingress.host=ai.<your-domain>
+```
+
+The rate limit counts requests per `CF-Connecting-IP`, so put the server behind Cloudflare
+(a tunnel to the ingress, for example) and nothing else. A caller that reaches it directly
+can send any value and is never limited. See [ai-chat.md](ai-chat.md#what-bounds-it).
+
+Without Kubernetes, the server is one Node process: `pnpm --filter @rst0070/ai-backend build`,
+then `LLM_BASE_URL=... LLM_MODEL=... LLM_API_KEY=... node dist/server.js` (or the image).
+
+## 7. First deploy and check
 
 ```text
 push to main
-  ai-backend.yaml
-    check                 # lint, test, chunk everything as a dry run
-    deploy                # creates the Worker; note its URL
-    index                 # fails: AI_BACKEND_URL is not set yet
   deploy-web.yaml
-    build + deploy        # the site is live, widget pointed at an empty variable
-
-set AI_BACKEND_URL
-Actions -> ai-backend -> Run workflow, reindex: all
-  deploy
-  index                 # embeds every note, a few minutes
-Actions -> Deploy site to Pages -> Run workflow
-  build                 # now inlines the real URL, the widget appears
+    build + deploy        # publishes the site and /ai/content.json, widget pointed at AI_BACKEND_URL
+  ai-backend.yaml
+    check                 # typecheck, lint, test, image smoke test, chart render
+the server
+  loads content.json      # /readyz is 503 until it has, then 200
 ```
 
-After that, every push does the right thing on its own: content-only pushes reindex what
-changed, Worker pushes redeploy, and anything touching chunking or the models reindexes
-everything.
-
-## 7. Check
+After that, a content push needs nothing from the backend: the server picks up the new
+`content.json` within `content.refreshSeconds` (5 minutes). Only a code change to the
+server needs a new tag.
 
 ```sh
-curl -sS https://<user>-ai-backend.<subdomain>.workers.dev/chat \
+curl -sS https://ai.<your-domain>/readyz
+curl -sS https://ai.<your-domain>/chat \
   -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"What is this site about?"}]}'
 ```
 
-A JSON answer with `citations` means the index is filled and the model is reachable. A
-`no-source` error means the index is empty. Open the site and the launcher button should
-be in the bottom corner.
+A JSON answer with `citations` means the catalog is loaded and the model is reachable.
+`not-ready` means the server has not loaded `content.json` yet (check `content.url`), and
+a 502 `unknown` means it cannot reach the model. Open the site and the launcher button
+should be in the bottom corner.

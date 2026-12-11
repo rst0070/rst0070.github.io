@@ -14,11 +14,11 @@ sequenceDiagram
     participant W as Chat widget, apps/web
     participant K as Node server, apps/ai-backend
     participant C as Catalog, in memory
-    participant L as llama-swap
+    participant L as Model, OpenAI-compatible
     R->>W: "What are the key takeaways?"
-    W->>K: POST /chat with messages and optional slug, Accept text/event-stream
+    W->>K: POST /chat with messages, scope and page, Accept text/event-stream
     K->>K: not ready? rate limit, validate, keep the last 6 messages
-    K->>C: pre-search(user messages, slug)
+    K->>C: pre-search(user messages), or read(page) in page scope
     K-->>W: ": ping" while nothing else is written
     loop at most 3 rounds
         K->>L: chat(system prompt, messages, tools)
@@ -53,7 +53,7 @@ every CONTENT_REFRESH_SECONDS
 ```
 
 There is no embedding model and no vector index. With about 80 documents, a document list
-in the prompt plus keyword search is enough, and it leaves the GPU to the chat model.
+in the prompt plus keyword search is enough, and the only model to run is the chat model.
 
 ## Tools
 
@@ -67,8 +67,9 @@ bad arguments, unknown slug or heading -> an error text the model reads; the tur
 ```
 
 A server-side search on the question runs first and its results go into the prompt, so a
-simple question costs one model call. On a note page the pre-search is limited to that
-note, while the model's own `search` covers the whole site.
+simple question costs one model call. In page scope there is no pre-search: the page itself
+goes into the prompt, `search` sees only that page, and `read` of another page is an
+error.
 
 ## The prompt
 
@@ -83,12 +84,12 @@ Rules:
 - Reply in the language of the user's latest message.
 - Cite sources by the number in their heading, like [1].
 - Keep answers concise.
-- The reader is on the page "<title>" (<url>), slug <slug>.    # only when scoped to a page
+- The reader is on the page "<title>" (<url>), slug <slug>.    # whenever a page is sent
 
 Documents:
 - <slug>: <title> (<date>) [<heading> | <heading> | ...]
 
-Sections found for the question:
+Sections found for the question:      # "The page:" in page scope
 
 ### [1] <title> > <heading> (<url>, slug: <slug>)
 <section text>
@@ -105,21 +106,23 @@ tools, so text from a tool round never reaches the reader.
 <Layout> (apps/web/src/pages/Layout.tsx)  # prerendered; emits the "chat" island marker
   <ChatWidget> (apps/web/src/islands/chat/chat-widget.tsx, mounted by entry-client)
     location.pathname -> pageSlugFromPath()  # /notes/<slug> or /portfolio, else undefined
-    useChat(API_URL, slug)                   # turns saved to sessionStorage, so they survive page loads
+    useChat(API_URL, pageSlug)               # turns saved to sessionStorage, so they survive page loads
     <ChatPanel> (lazy, loaded on first open)
-      scope switch: "This page" | "Whole site"
-      <ReactMarkdown> with citation markers linked
-      <ol aria-label="Sources">
+      <ReactMarkdown> with citation markers linked, each question labelled with its scope
+      <ol class="chat-sources">              # the cited sources, captioned
+      scope toggle above the input: "This page" | "Whole site"   # only on a page with a slug
 ```
 
-Scope follows the page. On a note, the pre-search is limited to that note and the prompt names
-it, so "this post" means what the reader expects:
+The reader picks the scope; it starts on "This page". Every request sends the page the
+reader is on, so the prompt names it and "this post" means what the reader expects even in
+site scope. Where there is no page (home, the notes list) the toggle is hidden and every
+question goes out site-wide.
 
 ```text
 on a page load in the same tab (sessionStorage key "chat")
   if the chat is empty: nothing to do
-  if it was site-wide: pin scope to "site", keep the conversation
-  if it was about a page: reset, the new page is a new conversation
+  otherwise: carry the conversation on, with the scope the toggle was left on
+             # "This page" now means the new page
 ```
 
 The widget is not rendered at all unless `VITE_AI_API_URL` was set at build time,
@@ -127,8 +130,8 @@ so a checkout without a backend still builds a working site.
 
 ## What bounds it
 
-The model runs on the local GPU, so there is no per-token bill. The limits protect one
-small GPU, not a budget.
+The model is self-hosted, so there is no per-token bill. The limits protect one model
+server that answers one request at a time, not a budget.
 
 | Limit | Value | Where it is set |
 |---|---|---|
@@ -152,8 +155,9 @@ named by `LLM_MODEL` (default `gemma-4-26b-a4b-qat-gguf`), behind `LLM_BASE_URL`
   moving part is one backend that can fail without taking the site down.
 - **The client holds the history.** No store to run, nothing to expire, no personal data
   at rest. The server keeps only the last six messages anyway.
-- **Tools instead of vectors.** An embedding model does not fit next to the chat model on
-  a 16 GB GPU, and a listed catalog plus keyword search is enough for a site this size.
+- **Tools instead of vectors.** No embedding model to host beside the chat model and no
+  index to keep in step with the notes; a listed catalog plus keyword search is enough for
+  a site this size.
 - **Status and pings.** A cold model load or several tool rounds can outlast an idle
   timeout, so the stream says it is alive. The widget ignores both.
 - **Everything outside is behind an interface.** `src/core` is plain TypeScript with no
@@ -169,7 +173,7 @@ apps/ai-backend/src/
 │   ├── config.ts            # CHAT_POLICY, LLM_PRESETS
 │   ├── usecase/chat.ts      # the turn: validate, window, pre-search, tool loop, stream
 │   └── service/             # prompt.ts, tools.ts, citationLog.ts, tokens.ts
-├── adapter/                 # OpenAI-compatible LLM (llama-swap), site content catalog
+├── adapter/                 # OpenAI-compatible LLM, site content catalog
 └── http/                    # routes, CORS, rate limit, SSE, Node adapter
 apps/ai-backend/script/
 └── ask.ts                   # run a question file against /chat, for eval
@@ -179,8 +183,9 @@ apps/web/src/islands/chat/   # the widget
 ## Running it locally
 
 ```sh
-# terminal 1: the server, against a llama-swap you can reach
-LLM_BASE_URL=http://<gpu-host>:8000 LLM_API_KEY=... pnpm --filter @rst0070/ai-backend dev
+# terminal 1: the server, against an OpenAI-compatible endpoint you can reach
+LLM_BASE_URL=http://<model-host> LLM_MODEL=<model> LLM_API_KEY=... \
+  ALLOWED_ORIGINS=http://localhost:3000 pnpm --filter @rst0070/ai-backend dev
 
 # terminal 2: the site with the widget pointed at the server
 VITE_AI_API_URL=http://localhost:8080 pnpm --filter @rst0070/web dev
@@ -196,5 +201,5 @@ In production the server runs as plain `node dist/server.js` (`pnpm build`, then
 start`). On SIGTERM it stops accepting connections and lets answers in flight finish for
 up to 25 seconds before exiting, so a rollout does not cut a chat mid-answer.
 
-The first answer after an idle GPU waits for the model to load; the pings keep the stream
-open meanwhile.
+If the model server loads models on demand, the first answer after a quiet spell waits
+for that load; the pings keep the stream open meanwhile.

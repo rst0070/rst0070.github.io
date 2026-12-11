@@ -30,7 +30,7 @@ export const applyDelta = (last: AssistantTurn, text: string): Partial<Assistant
 /** A tool started: the status line shows until the next delta. */
 export const applyStatus = (): Partial<AssistantTurn> => ({ searching: true });
 
-// The Worker keeps only the last few messages and accepts at most 50; sending
+// The server keeps only the last few messages and accepts at most 50; sending
 // a bounded tail keeps long chats valid without duplicating its window policy.
 const MAX_SENT_MESSAGES = 20;
 
@@ -140,7 +140,7 @@ function settled(turns: Turn[]): Turn[] {
     return turns.filter((turn) => turn.role === 'user' || turn.status !== 'streaming');
 }
 
-/** What the Worker sees: questions, and answers that produced text. */
+/** What the server sees: questions, and answers that produced text. */
 function toMessages(turns: Turn[]): ChatMessage[] {
     return turns
         .filter((turn) => turn.role === 'user' || turn.content.trim() !== '')
