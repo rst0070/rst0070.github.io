@@ -61,12 +61,12 @@ npx serve -l 4173 dist   # resolves /notes/<slug> to notes/<slug>.html
 
 | Variable | When | Effect |
 |---|---|---|
-| `VITE_AI_API_URL` | build time | The Worker's URL, inlined into the client. Unset, the chat widget is not rendered. |
+| `VITE_AI_API_URL` | build time | The chat server's URL (apps/ai-backend), inlined into the client. Unset, the chat widget is not rendered. |
 
 Locally, put it in `apps/web/.env.local` or pass it inline:
 
 ```sh
-VITE_AI_API_URL=http://localhost:8787 pnpm dev
+VITE_AI_API_URL=http://localhost:8080 pnpm dev   # the server must allow http://localhost:3000 (ALLOWED_ORIGINS)
 ```
 
 In CI it comes from the `AI_BACKEND_URL` repository variable.
