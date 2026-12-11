@@ -23,7 +23,7 @@ export function buildSite(outDir: string, env: Record<string, string | undefined
 }
 
 /**
- * A stand-in for the ai-backend Worker's POST /chat: answers every question
+ * A stand-in for the ai-backend server's POST /chat: answers every question
  * with `answer` as server-sent events, with CORS for a page on another port.
  */
 export async function startMockChat(answer: string): Promise<{ url: string; requests: unknown[]; close(): Promise<void> }> {

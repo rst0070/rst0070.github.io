@@ -1,5 +1,5 @@
 // The chat island over two builds of its own: one with VITE_AI_API_URL
-// unset, one pointing at a mock of the ai-backend Worker. Needs Chrome
+// unset, one pointing at a mock of the ai-backend server. Needs Chrome
 // (puppeteer). Does not touch dist/.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

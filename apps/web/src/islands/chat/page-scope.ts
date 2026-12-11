@@ -2,7 +2,7 @@
 export type Scope = 'page' | 'site';
 
 /**
- * The indexed page a path shows, as the slug the Worker filters retrieval by:
+ * The indexed page a path shows, as the slug sent as `page` and used by page scope:
  * a note's slug on `/notes/<slug>`, `portfolio` on `/portfolio`. Undefined
  * elsewhere (home, the notes list), where chat covers the whole site.
  */

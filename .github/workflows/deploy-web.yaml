@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   changes:
-    # Whether this event touched the site at all. The Worker (apps/ai-backend)
+    # Whether this event touched the site at all. The chat server (apps/ai-backend)
     # has its own workflow and does not need a site build.
     runs-on: ubuntu-latest
     outputs:
@@ -66,7 +66,7 @@ jobs:
     # whether the chat island renders.
     env:
       # The chat widget's backend (apps/ai-backend), inlined into the
-      # client bundle. Public by design; the Worker holds no secrets the
+      # client bundle. Public by design; the server holds no secrets the
       # browser can reach. Without it the widget is not rendered, so the
       # deployed URL is the fallback until the repository variable is set.
       VITE_AI_API_URL: ${{ vars.AI_BACKEND_URL || 'https://rst0070-ai-backend.kwb0711.workers.dev' }}
@@ -94,8 +94,8 @@ jobs:
           path: ~/.cache/puppeteer
           key: ${{ runner.os }}-puppeteer-${{ hashFiles('**/pnpm-lock.yaml') }}
       # Only the site and what it depends on (@rst0070/content), so the build
-      # does not install wrangler and workerd for apps/ai-backend, which is
-      # checked by ai-backend.yaml.
+      # does not install apps/ai-backend's tooling, which is checked by
+      # ai-backend.yaml.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter @rst0070/web...
       # puppeteer's postinstall (allowed in pnpm-workspace.yaml) normally
@@ -112,7 +112,7 @@ jobs:
       # Chrome, which draws tofu boxes for Hangul without a CJK font installed.
       - name: Install Korean fonts
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      # Also proves the pure `@rst0070/content` entry is Worker-safe: it is
+      # Also proves the pure `@rst0070/content` entry is free of Node APIs: it is
       # checked without Node types, so any fs/path/process use fails here.
       - name: Typecheck @rst0070/content
         run: pnpm --filter @rst0070/content typecheck

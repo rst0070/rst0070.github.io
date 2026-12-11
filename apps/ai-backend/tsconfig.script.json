@@ -1,6 +1,5 @@
 {
-  // Node entry points (script/) and tool configs, with Node types and without
-  // the Worker's runtime types.
+  // Node entry points (script/) and tool configs, with Node types.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "types": ["node"]
